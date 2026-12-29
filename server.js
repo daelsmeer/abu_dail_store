@@ -11,12 +11,12 @@ const path = require('path');
 
 // Read and normalize supported Render environment variables once at startup.
 const env = {
-  DATABASE_URL: (env.DATABASE_URL ?? '').trim(),
-  SESSION_SECRET: (env.SESSION_SECRET ?? '').trim(),
+  DATABASE_URL: (process.env.DATABASE_URL ?? '').trim(),
+  SESSION_SECRET: (process.env.SESSION_SECRET ?? '').trim(),
   ADMIN_PASSWORD: (process.env.ADMIN_PASSWORD ?? '').trim(),
   ADMIN_USERNAME: (process.env.ADMIN_USERNAME ?? '').trim(),
-  GEMINI_API_KEY: (env.GEMINI_API_KEY ?? '').trim(),
-  NODE_ENV: (env.NODE_ENV ?? '').trim()
+  GEMINI_API_KEY: (process.env.GEMINI_API_KEY ?? '').trim(),
+  NODE_ENV: (process.env.NODE_ENV ?? '').trim()
 };
 
 for (const key of ['DATABASE_URL', 'SESSION_SECRET', 'ADMIN_PASSWORD']) {
@@ -217,7 +217,7 @@ app.get('/googled008390d58f46548.html', (req, res) => {
   res.status(200).type('text/plain; charset=utf-8').send(googleVerificationBody);
 });
 // Other Google verification HTML files are served only when the real file exists in public/.
-app.get(/^\\/google[a-z0-9_-]+\\.html$/i, (req, res) => {
+app.get(/^\/google[a-z0-9_-]+\.html$/i, (req, res) => {
   const filename = path.basename(req.path);
   res.sendFile(path.join(__dirname, 'public', filename), err => {
     if (err && !res.headersSent) res.status(404).type('text/plain').send('Verification file not found');
