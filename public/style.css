@@ -165,7 +165,9 @@ body.viewer-open{overflow:hidden}
  .productpic{height:235px}
 }
 /* Lightweight customer chat */
-.chat-widget{position:fixed;left:18px;bottom:18px;z-index:80;direction:rtl;font-family:Cairo,sans-serif}
+.chat-widget{display:block!important;visibility:visible!important;position:fixed;left:max(18px,env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));z-index:1200;direction:rtl;font-family:Cairo,sans-serif;opacity:1;pointer-events:auto}
+.chat-widget .chat-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:44px;position:relative;z-index:1201}
+.chat-widget .chat-panel{z-index:1202;pointer-events:auto}
 .chat-toggle{border:1px solid #d2ad70;border-radius:28px;padding:12px 18px;background:#15110c;color:#f2d59b;box-shadow:0 8px 28px #0004;font:800 12px Cairo;cursor:pointer}
 .chat-toggle span{margin-right:6px;color:#e8c17c}
 .chat-panel{position:absolute;left:0;bottom:58px;display:flex;flex-direction:column;width:min(350px,calc(100vw - 28px));height:min(490px,calc(100dvh - 110px));overflow:hidden;border:1px solid #a98550;border-radius:15px;background:#100e0b;color:#f5eddf;box-shadow:0 18px 55px #0008}
@@ -185,4 +187,4 @@ body.viewer-open{overflow:hidden}
 .chat-form input{flex:1;min-width:0;padding:9px 10px;border:1px solid #59452b;border-radius:8px;background:#080706;color:#fff;font:11px Cairo;outline:none}
 .chat-form button{padding:8px 13px;border:1px solid #d2ad70;border-radius:8px;background:#c39a5b;color:#17110a;font:800 11px Cairo;cursor:pointer}
 .chat-form button:disabled{opacity:.55;cursor:wait}
-@media(max-width:760px){.chat-widget{left:10px;bottom:10px}.chat-toggle{padding:10px 14px;font-size:11px}.chat-panel{bottom:53px;width:min(340px,calc(100vw - 20px));height:min(460px,calc(100dvh - 90px))}}
+@media(max-width:760px){.chat-widget{left:max(10px,env(safe-area-inset-left));bottom:calc(12px + env(safe-area-inset-bottom));z-index:1200}.chat-widget .chat-toggle{padding:11px 15px;font-size:12px;min-height:46px}.chat-widget .chat-panel{left:0;bottom:56px;width:min(340px,calc(100vw - 20px));height:min(460px,calc(100dvh - 90px))}}
