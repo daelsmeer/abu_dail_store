@@ -17,11 +17,11 @@ nav a:hover{color:var(--gold-light)}
 .cartbtn{display:flex;align-items:center;gap:7px;border:1px solid #9a7848;background:transparent;color:#f2e6d1;padding:9px 15px;cursor:pointer;font-size:12px}
 .cartbtn span{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:50%;background:var(--gold);color:#17110a;font-weight:900}
 .hero{min-height:420px;display:flex;align-items:center;justify-content:center;padding:58px max(calc((100% - 1160px)/2),7%);background:radial-gradient(ellipse at 82% 48%,#352716 0,#1a140d 34%,#0d0b09 76%);color:#fff;overflow:hidden}
-.hero-layout{direction:ltr;display:grid;grid-template-columns:minmax(240px,.85fr) minmax(0,1.35fr);grid-template-areas:"logo content";align-items:center;gap:clamp(34px,6vw,88px);width:100%;max-width:1080px;margin:0 auto}
+.hero-layout{direction:rtl;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(240px,.85fr);grid-template-areas:"content logo";align-items:center;gap:clamp(34px,6vw,88px);width:100%;max-width:1080px;margin:0 auto}
 .hero-logo-panel{grid-area:logo;display:grid;place-items:center;min-width:0}
 .hero-copy{grid-area:content;direction:rtl;width:100%;max-width:680px;min-width:0;text-align:right}
-.hero-logo-frame{display:grid;place-items:center;width:clamp(190px,22vw,270px);aspect-ratio:1;padding:clamp(12px,1.8vw,20px);border:1px solid #c5a16a;border-radius:30px;background:linear-gradient(145deg,#392a18,#100d09);box-shadow:0 22px 55px #0009,inset 0 0 0 6px #c5a16a20;transform:rotate(-5deg)}
-.hero-inline-logo{display:block;width:100%;height:100%;object-fit:contain;object-position:center;padding:7px;border:1px solid #9b7845;border-radius:20px;background:#080706;box-shadow:0 8px 22px #0008}
+.hero-logo-frame{display:grid;place-items:center;width:clamp(220px,25vw,300px);aspect-ratio:1;padding:clamp(12px,1.8vw,20px);border:1px solid #c5a16a99;border-radius:24px;background:linear-gradient(145deg,#392a18,#100d09);box-shadow:0 22px 55px #0009,inset 0 0 0 5px #c5a16a18;transform:rotate(-3deg)}
+.hero-inline-logo{display:block;width:100%;height:100%;min-width:0;object-fit:contain;object-position:center;padding:3px;border:0;border-radius:14px;background:transparent;box-shadow:none}
 .store-title{margin:10px 0 5px;color:#f5d99f;font-size:clamp(42px,5.2vw,68px);line-height:1.25;font-weight:900;letter-spacing:-1px;text-shadow:0 4px 20px #0008}
 .store-subtitle{margin:0 0 12px;color:#fff;font-size:clamp(19px,2.2vw,28px);line-height:1.6;font-weight:800}
 
@@ -107,11 +107,11 @@ body.viewer-open{overflow:hidden}
  header .brand-copy small{max-width:165px;white-space:normal;font-size:7px;line-height:1.35}
  nav{display:none}
  .cartbtn{flex:0 0 auto;padding:7px 9px;font-size:11px}
- .hero{min-height:0;padding:34px 18px 36px}
- .hero-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"logo" "content";justify-items:center;gap:24px;width:100%}
+ .hero{min-height:0;padding:36px 18px 38px;overflow:hidden}
+ .hero-layout{direction:rtl;grid-template-columns:minmax(0,1fr);grid-template-areas:"logo" "content";justify-items:center;gap:26px;width:100%;max-width:100%}
  .hero-logo-panel{width:100%;justify-items:center}
- .hero-logo-frame{width:clamp(128px,38vw,176px);padding:9px;border-radius:22px}
- .hero-inline-logo{padding:5px;border-radius:15px}
+ .hero-logo-frame{width:min(260px,72vw);max-width:260px;aspect-ratio:1;padding:12px;border-radius:22px;transform:rotate(-3deg)}
+ .hero-inline-logo{width:100%;height:100%;padding:2px;border-radius:14px;object-fit:contain}
  .hero-copy{width:100%;max-width:620px;text-align:center}
  .hero .eyebrow{display:block}
  .store-title{font-size:clamp(29px,8vw,42px);line-height:1.3;margin:9px 0 4px;letter-spacing:0}
@@ -154,8 +154,8 @@ body.viewer-open{overflow:hidden}
  header .brand-copy b{font-size:11px}
  header .brand-copy small{max-width:125px;font-size:6px}
  .hero{padding-inline:12px}
- .hero-layout{gap:20px}
- .hero-logo-frame{width:clamp(118px,36vw,145px);padding:7px;border-radius:18px}
+ .hero-layout{gap:22px}
+ .hero-logo-frame{width:min(240px,74vw);padding:10px;border-radius:19px}
  .store-title{font-size:clamp(27px,8vw,32px)}
  .store-subtitle{font-size:13px}
  .hero p{font-size:11px}
