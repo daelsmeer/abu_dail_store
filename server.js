@@ -99,7 +99,7 @@ app.post('/api/admin/products', admin, async (req, res, next) => {
     const oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice);
     const image = String(b.image ?? '').trim();
     const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || (/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) && image.length <= 2800000 && Buffer.from(image.split(',')[1], 'base64').length <= 2 * 1024 * 1024);
-    if (!name || !['mens','kids','shoes'].includes(category) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || !validImage) return res.status(400).json({ error: 'تحقق من بيانات المنتج والصورة (الحد الأقصى للصورة 2 ميجابايت)' });
+    if (!name || !['mens','kids','shoes'].includes(category) || !allowedSubcategories[category].includes(subcategory) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || !validImage) return res.status(400).json({ error: 'تحقق من بيانات المنتج والصورة (الحد الأقصى للصورة 2 ميجابايت)' });
     const r = await pool.query('INSERT INTO products(name,category,price,old_price,sizes,description,image) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [name,category,price,oldPrice,text(b.sizes,120),text(b.description,500),image]);
     res.status(201).json({ id: r.rows[0].id });
   } catch (e) { next(e); }
