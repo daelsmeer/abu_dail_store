@@ -39,8 +39,8 @@ const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHea
 const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false, message: { error: 'طلبات كثيرة. حاول بعد قليل.' } });
 const chatLimiter = rateLimit({ windowMs: 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'رسائل كثيرة خلال وقت قصير. حاول بعد قليل.' } });
 const admin = (req, res, next) => req.session && req.session.admin === true ? next() : res.status(401).json({ error: 'يلزم تسجيل الدخول' });
-const text = (v, max = 300) => String(v ?? '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').trim().slice(0, max);
-const validImageData = value => { if (typeof value !== 'string') return false; const match = value.match(/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i); if (!match || value.length > 2800000) return false; const b = Buffer.from(match[2], 'base64'); if (!b.length || b.length > 2 * 1024 * 1024) return false; if (match[1].toLowerCase() === 'png') return b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])); if (match[1].toLowerCase() === 'jpeg') return b[0] === 0xff && b[1] === 0xd8 && b[b.length-2] === 0xff && b[b.length-1] === 0xd9; return b.toString('ascii',0,4) === 'RIFF' && b.toString('ascii',8,12) === 'WEBP'; };
+const text = (v, max = 300) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max);
+const validImageData = value => { if (typeof value !== 'string') return false; const match = value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i); if (!match || value.length > 2800000) return false; const b = Buffer.from(match[2], 'base64'); if (!b.length || b.length > 2 * 1024 * 1024) return false; if (match[1].toLowerCase() === 'png') return b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])); if (match[1].toLowerCase() === 'jpeg') return b[0] === 0xff && b[1] === 0xd8 && b[b.length-2] === 0xff && b[b.length-1] === 0xd9; return b.toString('ascii',0,4) === 'RIFF' && b.toString('ascii',8,12) === 'WEBP'; };
 const int = v => Number.isSafeInteger(Number(v)) ? Number(v) : NaN;
 const allowedSubcategories = { mens: ['mens-pants','mens-shirts','mens-undershirts','mens-maawiz','mens-shawls','mens-other'], kids: ['kids-pants','kids-shirts','kids-undershirts','kids-maawiz','kids-shawls','kids-other'], shoes: ['shoes-girls','shoes-boys','shoes-youth','shoes-men-sandals','shoes-men-boots','shoes-men-booties','shoes-men','shoes-women-boots','shoes-women-sandals','shoes-women-booties','shoes-women'] };
 
@@ -154,7 +154,7 @@ app.post('/api/orders', orderLimiter, async(req,res,next)=>{
 app.post('/api/chat', chatLimiter, async (req, res) => {
   const message = text(req.body?.message, 1200);
   if (!message || message.length < 2) return res.status(400).json({ error: 'اكتب سؤالك أولاً.' });
-  const phoneMatch = message.match(/(?:\\+?\\d[\\d\\s()-]{6,24}\\d)/);
+  const phoneMatch = message.match(/(?:\+?\d[\d\s()-]{6,24}\d)/);
   try {
     await pool.query('INSERT INTO customer_messages(message, phone) VALUES($1,$2)', [message, phoneMatch ? text(phoneMatch[0],30) : null]);
     if (!process.env.GEMINI_API_KEY) return res.json({ reply: 'وصلت رسالتك إلى متجر أبو دائل. للتواصل المباشر اتصل على 772008486 أو 770352055.' });
@@ -173,7 +173,7 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
     const upstream = await fetch(endpoint, {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
-        systemInstruction: {parts:[{text:systemInstruction + '\\nالمنتجات الفعلية الحالية بصيغة JSON: ' + JSON.stringify(facts)}]},
+        systemInstruction: {parts:[{text:systemInstruction + '\nالمنتجات الفعلية الحالية بصيغة JSON: ' + JSON.stringify(facts)}]},
         contents: [{role:'user',parts:[{text:message}]}],
         generationConfig: {temperature:0.25,maxOutputTokens:220}
       }),
