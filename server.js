@@ -9,16 +9,37 @@ const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 
-const required = ['SESSION_SECRET', 'DATABASE_URL', 'ADMIN_PASSWORD'];
-for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
-if (process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
-if (process.env.ADMIN_PASSWORD.length < 12) throw new Error('ADMIN_PASSWORD must be at least 12 characters');
-const adminPasswordHashPromise = bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
+// Read and normalize supported Render environment variables once at startup.
+const env = {
+  DATABASE_URL: (env.DATABASE_URL ?? '').trim(),
+  SESSION_SECRET: (env.SESSION_SECRET ?? '').trim(),
+  ADMIN_PASSWORD: (process.env.ADMIN_PASSWORD ?? '').trim(),
+  ADMIN_USERNAME: (process.env.ADMIN_USERNAME ?? '').trim(),
+  GEMINI_API_KEY: (env.GEMINI_API_KEY ?? '').trim(),
+  NODE_ENV: (env.NODE_ENV ?? '').trim()
+};
+
+for (const key of ['DATABASE_URL', 'SESSION_SECRET', 'ADMIN_PASSWORD']) {
+  if (process.env[key] === undefined) {
+    throw new Error(`Startup configuration error: required environment variable ${key} is not set.`);
+  }
+  if (!env[key]) {
+    throw new Error(`Startup configuration error: required environment variable ${key} is empty or contains whitespace only.`);
+  }
+}
+if (env.SESSION_SECRET.length < 32) {
+  throw new Error('Startup configuration error: SESSION_SECRET must contain at least 32 non-whitespace characters.');
+}
+if (env.ADMIN_PASSWORD.length < 12) {
+  throw new Error('Startup configuration error: ADMIN_PASSWORD must contain at least 12 non-whitespace characters.');
+}
+
+const adminPasswordHashPromise = bcrypt.hash(env.ADMIN_PASSWORD, 12);
 
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // Render terminates HTTPS at its proxy.
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
+const pool = new Pool({ connectionString: env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
 
 app.use(helmet({
   contentSecurityPolicy: { directives: {
@@ -31,8 +52,8 @@ app.use(compression());
 app.use(express.json({ limit: '3mb' }));
 app.use(session({
   store: new PgSession({ pool, tableName: 'user_sessions', createTableIfMissing: true, pruneSessionInterval: 15 * 60 }),
-  name: 'ad.sid', secret: process.env.SESSION_SECRET, resave: false, saveUninitialized: false,
-  cookie: { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 4 * 60 * 60 * 1000 }
+  name: 'ad.sid', secret: env.SESSION_SECRET, resave: false, saveUninitialized: false,
+  cookie: { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 4 * 60 * 60 * 1000 }
 }));
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false, message: { error: 'محاولات كثيرة. حاول بعد 15 دقيقة.' } });
@@ -101,7 +122,7 @@ app.post('/api/login', loginLimiter, async (req, res, next) => {
     });
   } catch (e) { next(e); }
 });
-app.post('/api/logout', admin, (req, res, next) => req.session.destroy(err => err ? next(err) : res.clearCookie('ad.sid', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' }).json({ ok: true })));
+app.post('/api/logout', admin, (req, res, next) => req.session.destroy(err => err ? next(err) : res.clearCookie('ad.sid', { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax' }).json({ ok: true })));
 
 app.post('/api/admin/products', admin, async (req, res, next) => {
   try {
@@ -157,7 +178,7 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
   const phoneMatch = message.match(/(?:\+?\d[\d\s()-]{6,24}\d)/);
   try {
     await pool.query('INSERT INTO customer_messages(message, phone) VALUES($1,$2)', [message, phoneMatch ? text(phoneMatch[0],30) : null]);
-    if (!process.env.GEMINI_API_KEY) return res.json({ reply: 'وصلت رسالتك إلى متجر أبو دائل. للتواصل المباشر اتصل على 772008486 أو 770352055.' });
+    if (!env.GEMINI_API_KEY) return res.json({ reply: 'وصلت رسالتك إلى متجر أبو دائل. للتواصل المباشر اتصل على 772008486 أو 770352055.' });
     const catalog = await pool.query('SELECT name,category,subcategory,price,old_price,sizes,description,active FROM products WHERE active=TRUE ORDER BY id DESC LIMIT 60');
     const facts = catalog.rows.map(p => ({name:p.name,category:p.category,subcategory:p.subcategory,price:p.price,oldPrice:p.old_price,sizes:p.sizes,description:p.description}));
     const systemInstruction = [
@@ -171,7 +192,7 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
     ].join(' ');
     const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
     const upstream = await fetch(endpoint, {
-      method: 'POST', headers: {'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},
+      method: 'POST', headers: {'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
       body: JSON.stringify({
         systemInstruction: {parts:[{text:systemInstruction + '\nالمنتجات الفعلية الحالية بصيغة JSON: ' + JSON.stringify(facts)}]},
         contents: [{role:'user',parts:[{text:message}]}],
@@ -196,9 +217,10 @@ app.get('/googled008390d58f46548.html', (req, res) => {
   res.status(200).type('text/plain; charset=utf-8').send(googleVerificationBody);
 });
 // Other Google verification HTML files are served only when the real file exists in public/.
-app.get(/^[/]google[^/]*[.]html$/i, (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', path.basename(req.path)), err => {
-    if (err && !res.headersSent) res.sendStatus(404);
+app.get(/^\\/google[a-z0-9_-]+\\.html$/i, (req, res) => {
+  const filename = path.basename(req.path);
+  res.sendFile(path.join(__dirname, 'public', filename), err => {
+    if (err && !res.headersSent) res.status(404).type('text/plain').send('Verification file not found');
   });
 });
 
