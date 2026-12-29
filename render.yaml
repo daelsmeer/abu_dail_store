@@ -15,7 +15,7 @@ services:
         sync: false
       - key: ADMIN_USERNAME
         sync: false
-      - key: ADMIN_PASSWORD_HASH
+      - key: ADMIN_PASSWORD
         sync: false
       - key: STORE_WHATSAPP
         value: "772008486"
