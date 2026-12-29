@@ -18,7 +18,9 @@ nav a:hover{color:var(--gold-light)}
 .cartbtn span{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:50%;background:var(--gold);color:#17110a;font-weight:900}
 .hero{min-height:420px;display:flex;align-items:center;justify-content:center;padding:58px max(calc((100% - 1160px)/2),7%);background:radial-gradient(ellipse at 82% 48%,#352716 0,#1a140d 34%,#0d0b09 76%);color:#fff;overflow:hidden}
 .hero-copy{width:100%;max-width:920px;min-width:0;text-align:right}
-.hero-brand-lockup{display:flex;align-items:center;justify-content:flex-start;gap:clamp(14px,2.5vw,30px);width:100%;margin:4px 0 8px}
+.hero-brand-lockup{display:flex;direction:rtl;align-items:center;justify-content:flex-start;gap:clamp(14px,2.5vw,30px);width:100%;margin:4px 0 8px}
+.hero-brand-lockup .hero-inline-logo{order:0}
+.hero-brand-lockup .store-title{order:1}
 .hero-brand-lockup .store-title{margin:0}
 .hero-inline-logo{display:block;flex:0 0 auto;width:clamp(118px,12vw,140px);height:clamp(118px,12vw,140px);object-fit:contain;object-position:center;padding:5px;border:1px solid #a17c48;background:radial-gradient(circle at 50% 45%,#302416,#100d09 70%);box-shadow:0 10px 26px #0008;filter:drop-shadow(0 5px 10px #0008)}
 .store-title{margin:12px 0 0;color:#f5d99f;font-size:clamp(42px,5.6vw,70px);line-height:1.25;font-weight:900;letter-spacing:-1px;text-shadow:0 4px 20px #0008}
