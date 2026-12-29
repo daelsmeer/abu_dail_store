@@ -9,9 +9,11 @@ const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 
-const required = ['SESSION_SECRET', 'DATABASE_URL', 'ADMIN_USERNAME', 'ADMIN_PASSWORD_HASH'];
+const required = ['SESSION_SECRET', 'DATABASE_URL', 'ADMIN_PASSWORD'];
 for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
 if (process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
+if (process.env.ADMIN_PASSWORD.length < 12) throw new Error('ADMIN_PASSWORD must be at least 12 characters');
+const adminPasswordHashPromise = bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
 
 const app = express();
 app.disable('x-powered-by');
@@ -30,13 +32,15 @@ app.use(express.json({ limit: '3mb' }));
 app.use(session({
   store: new PgSession({ pool, tableName: 'user_sessions', createTableIfMissing: true, pruneSessionInterval: 15 * 60 }),
   name: 'ad.sid', secret: process.env.SESSION_SECRET, resave: false, saveUninitialized: false,
-  cookie: { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 4 * 60 * 60 * 1000 }
+  cookie: { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 4 * 60 * 60 * 1000 }
 }));
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false, message: { error: 'محاولات كثيرة. حاول بعد 15 دقيقة.' } });
-const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
+const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false, message: { error: 'طلبات كثيرة. حاول بعد قليل.' } });
+const chatLimiter = rateLimit({ windowMs: 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'رسائل كثيرة خلال وقت قصير. حاول بعد قليل.' } });
 const admin = (req, res, next) => req.session && req.session.admin === true ? next() : res.status(401).json({ error: 'يلزم تسجيل الدخول' });
-const text = (v, max = 300) => String(v ?? '').trim().slice(0, max);
+const text = (v, max = 300) => String(v ?? '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').trim().slice(0, max);
+const validImageData = value => { if (typeof value !== 'string') return false; const match = value.match(/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i); if (!match || value.length > 2800000) return false; const b = Buffer.from(match[2], 'base64'); if (!b.length || b.length > 2 * 1024 * 1024) return false; if (match[1].toLowerCase() === 'png') return b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])); if (match[1].toLowerCase() === 'jpeg') return b[0] === 0xff && b[1] === 0xd8 && b[b.length-2] === 0xff && b[b.length-1] === 0xd9; return b.toString('ascii',0,4) === 'RIFF' && b.toString('ascii',8,12) === 'WEBP'; };
 const int = v => Number.isSafeInteger(Number(v)) ? Number(v) : NaN;
 const allowedSubcategories = { mens: ['mens-pants','mens-shirts','mens-undershirts','mens-maawiz','mens-shawls','mens-other'], kids: ['kids-pants','kids-shirts','kids-undershirts','kids-maawiz','kids-shawls','kids-other'], shoes: ['shoes-girls','shoes-boys','shoes-youth','shoes-men-sandals','shoes-men-boots','shoes-men-booties','shoes-men','shoes-women-boots','shoes-women-sandals','shoes-women-booties','shoes-women'] };
 
@@ -61,6 +65,9 @@ async function initDb() {
     id BIGSERIAL PRIMARY KEY, customer VARCHAR(100) NOT NULL, phone VARCHAR(30) NOT NULL, address VARCHAR(300) NOT NULL,
     payment VARCHAR(20) NOT NULL CHECK(payment IN ('cod','jeeb','alkuraimi')), items JSONB NOT NULL,
     total BIGINT NOT NULL CHECK(total >= 0), status VARCHAR(20) NOT NULL DEFAULT 'new', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS customer_messages (
+    id BIGSERIAL PRIMARY KEY, message VARCHAR(1200) NOT NULL, phone VARCHAR(30), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );`);
   await pool.query("ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory VARCHAR(40) NOT NULL DEFAULT ''");
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM products');
@@ -80,11 +87,12 @@ app.get('/api/products', async (req, res, next) => {
   try { const r = await pool.query('SELECT id,name,category,subcategory,price,old_price AS "oldPrice",sizes,description,image FROM products WHERE active=TRUE ORDER BY id DESC'); res.json(r.rows); }
   catch (e) { next(e); }
 });
-app.get('/api/admin/me', admin, (req, res) => res.json({ authenticated: true, username: process.env.ADMIN_USERNAME }));
+app.get('/api/admin/me', admin, (req, res) => res.json({ authenticated: true }));
 app.post('/api/login', loginLimiter, async (req, res, next) => {
   try {
-    const username = text(req.body.username, 80), password = String(req.body.password || '');
-    const ok = username === process.env.ADMIN_USERNAME && await bcrypt.compare(password, process.env.ADMIN_PASSWORD_HASH);
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const passwordHash = await adminPasswordHashPromise;
+    const ok = password.length <= 256 && await bcrypt.compare(password, passwordHash);
     if (!ok) return res.status(401).json({ error: 'بيانات الدخول غير صحيحة' });
     req.session.regenerate(err => {
       if (err) return next(err);
@@ -93,14 +101,14 @@ app.post('/api/login', loginLimiter, async (req, res, next) => {
     });
   } catch (e) { next(e); }
 });
-app.post('/api/logout', admin, (req, res, next) => req.session.destroy(err => err ? next(err) : res.clearCookie('ad.sid', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict' }).json({ ok: true })));
+app.post('/api/logout', admin, (req, res, next) => req.session.destroy(err => err ? next(err) : res.clearCookie('ad.sid', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' }).json({ ok: true })));
 
 app.post('/api/admin/products', admin, async (req, res, next) => {
   try {
     const b = req.body, name = text(b.name, 120), category = text(b.category, 20), subcategory = text(b.subcategory, 40), price = int(b.price);
     const oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice);
     const image = String(b.image ?? '').trim();
-    const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || (/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) && image.length <= 2800000 && Buffer.from(image.split(',')[1], 'base64').length <= 2 * 1024 * 1024);
+    const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || validImageData(image);
     if (!name || !['mens','kids','shoes'].includes(category) || !allowedSubcategories[category].includes(subcategory) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || !validImage) return res.status(400).json({ error: 'تحقق من بيانات المنتج والصورة (الحد الأقصى للصورة 2 ميجابايت)' });
     const r = await pool.query('INSERT INTO products(name,category,subcategory,price,old_price,sizes,description,image) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [name,category,subcategory,price,oldPrice,text(b.sizes,120),text(b.description,500),image]);
     res.status(201).json({ id: r.rows[0].id });
@@ -109,7 +117,7 @@ app.post('/api/admin/products', admin, async (req, res, next) => {
 app.patch('/api/admin/products/:id', admin, async (req, res, next) => {
   try {
     const id = int(req.params.id), b = req.body, name = text(b.name,120), category = text(b.category,20), subcategory = text(b.subcategory,40), price = int(b.price), oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice), image = String(b.image ?? '').trim();
-    const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || (/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) && image.length <= 2800000 && Buffer.from(image.split(',')[1], 'base64').length <= 2 * 1024 * 1024);
+    const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || validImageData(image);
     if (!Number.isSafeInteger(id) || id < 1 || !name || !['mens','kids','shoes'].includes(category) || !allowedSubcategories[category].includes(subcategory) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice)||oldPrice<0)) || !validImage) return res.status(400).json({error:'بيانات المنتج أو الصورة غير صحيحة (الحد الأقصى للصورة 2 ميجابايت)'});
     const r = await pool.query('UPDATE products SET name=$1,category=$2,subcategory=$3,price=$4,old_price=$5,sizes=$6,description=$7,image=$8 WHERE id=$9 RETURNING id',[name,category,subcategory,price,oldPrice,text(b.sizes,120),text(b.description,500),image,id]);
     if (!r.rowCount) return res.status(404).json({error:'المنتج غير موجود'}); res.json({ok:true});
@@ -139,6 +147,47 @@ app.post('/api/orders', orderLimiter, async(req,res,next)=>{
     const saved=await pool.query('INSERT INTO orders(customer,phone,address,payment,items,total) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,total',[customer,phone,address,payment,JSON.stringify(items),total]);
     res.status(201).json({id:saved.rows[0].id,total:Number(saved.rows[0].total)});
   } catch(e){next(e);}
+});
+
+
+// Public assistant: catalog facts are fetched from Neon for each request. Never expose the API key.
+app.post('/api/chat', chatLimiter, async (req, res) => {
+  const message = text(req.body?.message, 1200);
+  if (!message || message.length < 2) return res.status(400).json({ error: 'اكتب سؤالك أولاً.' });
+  const phoneMatch = message.match(/(?:\\+?\\d[\\d\\s()-]{6,24}\\d)/);
+  try {
+    await pool.query('INSERT INTO customer_messages(message, phone) VALUES($1,$2)', [message, phoneMatch ? text(phoneMatch[0],30) : null]);
+    if (!process.env.GEMINI_API_KEY) return res.json({ reply: 'وصلت رسالتك إلى متجر أبو دائل. للتواصل المباشر اتصل على 772008486 أو 770352055.' });
+    const catalog = await pool.query('SELECT name,category,subcategory,price,old_price,sizes,description,active FROM products WHERE active=TRUE ORDER BY id DESC LIMIT 60');
+    const facts = catalog.rows.map(p => ({name:p.name,category:p.category,subcategory:p.subcategory,price:p.price,oldPrice:p.old_price,sizes:p.sizes,description:p.description}));
+    const systemInstruction = [
+      'أنت مساعد خدمة العملاء الرسمي لمتجر أبو دائل للملابس الجاهزة والأحذية الراقية في إب، اليمن.',
+      'أجب بالعربية المهذبة وباختصار وبلغة مفهومة وقريبة من اللهجة اليمنية، وعرّف بنفسك باسم متجر أبو دائل عند الحاجة.',
+      'اعتمد حصراً على بيانات المتجر والمنتجات والحقائق الواردة في السياق. لا تخترع أسعاراً أو مقاسات أو توافراً أو سياسات استبدال أو مواعيد توصيل.',
+      'بيانات ثابتة مؤكدة: المتجر في محافظة إب؛ الإعلان يذكر التوصيل داخل إب وكافة المحافظات؛ خيارات الدفع المسجلة هي الدفع عند الاستلام ومحفظة جيب ومحفظة الكريمي؛ رقما التواصل 772008486 و770352055.',
+      'استخدم قائمة المنتجات الحية المرفقة للأسعار والمقاسات والأوصاف. إذا لم تجد المعلومة أو كان السؤال عن طلب بعينه أو تتبع شحنة أو استثناء، اطلب من العميل ترك رقم تواصل ورسالة أو الاتصال على 772008486 أو 770352055.',
+      'سياسة الاستبدال غير موضحة في البيانات؛ لا تعد باستبدال ولا ترفضه، ووجّه العميل للتواصل مع المتجر.',
+      'لا تطلب كلمات مرور أو بيانات بطاقات أو رموز تحقق. لا تنفذ طلبات أو تغييرات في قاعدة البيانات.'
+    ].join(' ');
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(process.env.GEMINI_API_KEY);
+    const upstream = await fetch(endpoint, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        systemInstruction: {parts:[{text:systemInstruction + '\\nالمنتجات الفعلية الحالية بصيغة JSON: ' + JSON.stringify(facts)}]},
+        contents: [{role:'user',parts:[{text:message}]}],
+        generationConfig: {temperature:0.25,maxOutputTokens:220}
+      }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!upstream.ok) throw new Error('Gemini request failed');
+    const data = await upstream.json();
+    const reply = data?.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim();
+    if (!reply) throw new Error('Empty Gemini response');
+    res.json({reply: reply.slice(0,1800)});
+  } catch (err) {
+    console.error('Chat service unavailable');
+    res.json({reply:'عذراً، تعذر الرد الآلي الآن. تم حفظ رسالتك، ويمكنك التواصل مباشرة على 772008486 أو 770352055.'});
+  }
 });
 
 app.use(express.static(path.join(__dirname,'public'), { maxAge: '1h', etag: true }));
