@@ -196,7 +196,7 @@ app.get('/googled008390d58f46548.html', (req, res) => {
   res.status(200).type('text/plain; charset=utf-8').send(googleVerificationBody);
 });
 // Other Google verification HTML files are served only when the real file exists in public/.
-app.get(/^\\/google[^/]*\\.html$/i, (req, res) => {
+app.get(/^[/]google[^/]*[.]html$/i, (req, res) => {
   res.sendFile(path.join(__dirname, 'public', path.basename(req.path)), err => {
     if (err && !res.headersSent) res.sendStatus(404);
   });
