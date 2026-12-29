@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 620" role="img" aria-labelledby="title desc">
+<title id="title">شعار محلات أبو دائل</title><desc id="desc">شعار ذهبي فاخر بتاج وحروف AD على خلفية سوداء</desc>
+<defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0b8"/><stop offset=".28" stop-color="#d8a84f"/><stop offset=".58" stop-color="#8d5d1c"/><stop offset=".82" stop-color="#f5d58a"/><stop offset="1" stop-color="#a36c25"/></linearGradient><filter id="glow"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<rect width="520" height="620" rx="18" fill="#090806"/>
+<rect x="12" y="12" width="496" height="596" rx="12" fill="none" stroke="url(#gold)" stroke-width="2" opacity=".75"/>
+<path d="M166 120L183 49l52 39 25-72 25 72 52-39 17 71-94-23z" fill="url(#gold)" stroke="#f5d58a" stroke-width="3"/>
+<circle cx="183" cy="49" r="7" fill="#f7dda0"/><circle cx="260" cy="16" r="8" fill="#f7dda0"/><circle cx="337" cy="49" r="7" fill="#f7dda0"/>
+<circle cx="260" cy="250" r="152" fill="#090806" stroke="url(#gold)" stroke-width="9" filter="url(#glow)"/>
+<circle cx="260" cy="250" r="139" fill="none" stroke="#8d642b" stroke-width="2"/>
+<text x="260" y="306" text-anchor="middle" font-family="Georgia,serif" font-size="154" font-weight="bold" fill="url(#gold)" letter-spacing="-22">AD</text>
+<path d="M108 421H412" stroke="url(#gold)" stroke-width="2"/><path d="M135 432H385" stroke="#8d642b" stroke-width="1"/>
+<text x="260" y="493" text-anchor="middle" font-family="Arial,sans-serif" font-size="50" font-weight="bold" fill="url(#gold)">أبو دائل</text>
+<text x="260" y="543" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" fill="#d7b77b">للملابس الجاهزة والأحذية الراقية</text>
+<path d="M192 570H328" stroke="url(#gold)" stroke-width="2"/>
+</svg>
