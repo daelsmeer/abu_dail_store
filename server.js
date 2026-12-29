@@ -169,9 +169,9 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
       'سياسة الاستبدال غير موضحة في البيانات؛ لا تعد باستبدال ولا ترفضه، ووجّه العميل للتواصل مع المتجر.',
       'لا تطلب كلمات مرور أو بيانات بطاقات أو رموز تحقق. لا تنفذ طلبات أو تغييرات في قاعدة البيانات.'
     ].join(' ');
-    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(process.env.GEMINI_API_KEY);
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
     const upstream = await fetch(endpoint, {
-      method: 'POST', headers: {'Content-Type':'application/json'},
+      method: 'POST', headers: {'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY},
       body: JSON.stringify({
         systemInstruction: {parts:[{text:systemInstruction + '\nالمنتجات الفعلية الحالية بصيغة JSON: ' + JSON.stringify(facts)}]},
         contents: [{role:'user',parts:[{text:message}]}],
