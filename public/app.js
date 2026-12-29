@@ -1,3 +1,64 @@
+// Start the customer assistant independently from the rest of the storefront script.
+(function initCustomerChat(){
+  const initialize = () => {
+    const widget = document.querySelector('.chat-widget');
+    const toggle = document.querySelector('#chatToggle');
+    const panel = document.querySelector('#chatPanel');
+    const close = document.querySelector('#chatClose');
+    const form = document.querySelector('#chatForm');
+    const input = document.querySelector('#chatInput');
+    const messages = document.querySelector('#chatMessages');
+    if (!widget || !toggle || !panel || !close || !form || !input || !messages) return;
+
+    const addMessage = (value, kind) => {
+      const item = document.createElement('p');
+      item.className = kind === 'user' ? 'chat-user' : 'chat-bot';
+      item.textContent = value;
+      messages.append(item);
+      messages.scrollTop = messages.scrollHeight;
+    };
+    const setOpen = open => {
+      panel.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      if (open) input.focus();
+    };
+
+    toggle.addEventListener('click', () => setOpen(panel.hidden));
+    close.addEventListener('click', () => setOpen(false));
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const message = String(input.value || '').trim().slice(0, 1200);
+      if (!message) return;
+      addMessage(message, 'user');
+      input.value = '';
+      const submit = form.querySelector('button[type="submit"]');
+      if (submit) { submit.disabled = true; submit.textContent = '...'; }
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'تعذر إرسال الرسالة');
+        addMessage(data.reply || 'وصلت رسالتك، شكراً لتواصلك.', 'bot');
+      } catch {
+        addMessage('تعذر الاتصال حالياً. يمكنك التواصل على 772008486 أو 770352055.', 'bot');
+      } finally {
+        if (submit) { submit.disabled = false; submit.textContent = 'إرسال'; }
+        input.focus();
+      }
+    });
+    widget.querySelectorAll('[data-chat-question]').forEach(button => {
+      button.addEventListener('click', () => {
+        input.value = button.dataset.chatQuestion || '';
+        form.requestSubmit();
+      });
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, { once: true });
+  else initialize();
+})();
 const $=s=>document.querySelector(s);let products=[],cart=[];
 const cats={mens:'ملابس رجالية',kids:'ملابس أولاد',shoes:'أحذية'};
 const subcats={'shoes-girls':'أحذية بناتي','shoes-boys':'أحذية ولادي','shoes-youth':'أحذية شبابي','shoes-men-sandals':'صنادل رجالي','shoes-men-boots':'جزمات رجالي','shoes-men-booties':'بواتي رجالي','shoes-men':'أحذية رجالي','shoes-women-boots':'جزمات نسائي','shoes-women-sandals':'صنادل نسائي','shoes-women-booties':'بواتي نسائي','shoes-women':'أحذية نسائي','mens-pants':'بناطيل رجالي','mens-shirts':'شمزات رجالي','mens-undershirts':'فنائل رجالي','mens-maawiz':'معاوز رجالي','mens-shawls':'شيلان رجالي','mens-other':'ملابس رجالية أخرى','kids-pants':'بناطيل أولادي','kids-shirts':'قمصان أولادي','kids-undershirts':'فنائل أولادي','kids-maawiz':'معاوز أولادي','kids-shawls':'شيلان أولادي','kids-other':'ملابس أولادي أخرى'};
@@ -19,10 +80,3 @@ $('#checkout').onsubmit=async e=>{e.preventDefault();if(!cart.length)return aler
 document.querySelectorAll('.collection-card[data-filter]').forEach(card=>card.addEventListener('click',()=>{const target=document.querySelector('.filters [data-filter="'+card.dataset.filter+'"]');if(target){document.querySelectorAll('.filters button').forEach(x=>x.classList.remove('active'));target.classList.add('active');updateSubcategoryOptions();render()}}));
 $('#year').textContent=new Date().getFullYear();updateSubcategoryOptions();load();
 document.querySelectorAll('.brand-logo').forEach(img=>{img.src='/abu-dael-logo.png?v=20261230-1';img.onerror=()=>{img.onerror=null;img.src='/abu-dael-logo.svg?v=20261230-1'}});
-const chatToggle=$('#chatToggle'),chatPanel=$('#chatPanel'),chatClose=$('#chatClose'),chatForm=$('#chatForm'),chatInput=$('#chatInput'),chatMessages=$('#chatMessages');
-function addChatMessage(value,kind){const p=document.createElement('p');p.className=kind==='user'?'chat-user':'chat-bot';p.textContent=value;chatMessages.append(p);chatMessages.scrollTop=chatMessages.scrollHeight}
-function toggleChat(open){chatPanel.hidden=!open;chatToggle.setAttribute('aria-expanded',String(open));if(open)chatInput.focus()}
-chatToggle.addEventListener('click',()=>toggleChat(chatPanel.hidden));chatClose.addEventListener('click',()=>toggleChat(false));
-async function sendChat(message){const value=String(message||'').trim().slice(0,1200);if(!value)return;addChatMessage(value,'user');chatInput.value='';const submit=chatForm.querySelector('button');submit.disabled=true;submit.textContent='...';try{const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:value})});const data=await response.json();if(!response.ok)throw new Error(data.error||'تعذر إرسال الرسالة');addChatMessage(data.reply||'وصلت رسالتك، شكراً لتواصلك.','bot')}catch{addChatMessage('تعذر الاتصال حالياً. يمكنك التواصل على 772008486 أو 770352055.','bot')}finally{submit.disabled=false;submit.textContent='إرسال';chatInput.focus()}}
-chatForm.addEventListener('submit',e=>{e.preventDefault();sendChat(chatInput.value)});
-document.querySelectorAll('[data-chat-question]').forEach(button=>button.addEventListener('click',()=>sendChat(button.dataset.chatQuestion)));
