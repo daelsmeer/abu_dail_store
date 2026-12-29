@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: abu-dail-store
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: STORE_WHATSAPP
+        value: "772008486"
+      - key: SECOND_PHONE
+        value: "770352055"

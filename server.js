@@ -1,0 +1,146 @@
+require('dotenv').config();
+const express = require('express');
+const helmet = require('helmet');
+const compression = require('compression');
+const rateLimit = require('express-rate-limit');
+const session = require('express-session');
+const PgSession = require('connect-pg-simple')(session);
+const { Pool } = require('pg');
+const bcrypt = require('bcryptjs');
+const path = require('path');
+
+const required = ['SESSION_SECRET', 'DATABASE_URL', 'ADMIN_USERNAME', 'ADMIN_PASSWORD_HASH'];
+for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
+if (process.env.SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1); // Render terminates HTTPS at its proxy.
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
+
+app.use(helmet({
+  contentSecurityPolicy: { directives: {
+    defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+    fontSrc: ["'self'", 'https://fonts.gstatic.com'], imgSrc: ["'self'", 'https:', 'data:'], connectSrc: ["'self'"],
+    objectSrc: ["'none'"], baseUri: ["'self'"], frameAncestors: ["'none'"], upgradeInsecureRequests: []
+  } }, referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
+}));
+app.use(compression());
+app.use(express.json({ limit: '256kb' }));
+app.use(session({
+  store: new PgSession({ pool, tableName: 'user_sessions', createTableIfMissing: true, pruneSessionInterval: 15 * 60 }),
+  name: 'ad.sid', secret: process.env.SESSION_SECRET, resave: false, saveUninitialized: false,
+  cookie: { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', maxAge: 4 * 60 * 60 * 1000 }
+}));
+
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false, message: { error: 'محاولات كثيرة. حاول بعد 15 دقيقة.' } });
+const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
+const admin = (req, res, next) => req.session && req.session.admin === true ? next() : res.status(401).json({ error: 'يلزم تسجيل الدخول' });
+const text = (v, max = 300) => String(v ?? '').trim().slice(0, max);
+const int = v => Number.isSafeInteger(Number(v)) ? Number(v) : NaN;
+
+// Same-origin check for all state-changing browser requests.
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  const origin = req.get('origin');
+  if (!origin) return res.status(403).json({ error: 'طلب غير مسموح' });
+  try { if (new URL(origin).host !== req.get('host')) return res.status(403).json({ error: 'مصدر الطلب غير موثوق' }); }
+  catch { return res.status(403).json({ error: 'مصدر الطلب غير صالح' }); }
+  next();
+});
+
+async function initDb() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS products (
+    id BIGSERIAL PRIMARY KEY, name VARCHAR(120) NOT NULL, category VARCHAR(20) NOT NULL CHECK(category IN ('mens','kids','shoes')),
+    price INTEGER NOT NULL CHECK(price >= 0), old_price INTEGER CHECK(old_price IS NULL OR old_price >= 0),
+    sizes VARCHAR(120) NOT NULL DEFAULT '', description VARCHAR(500) NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '',
+    active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE TABLE IF NOT EXISTS orders (
+    id BIGSERIAL PRIMARY KEY, customer VARCHAR(100) NOT NULL, phone VARCHAR(30) NOT NULL, address VARCHAR(300) NOT NULL,
+    payment VARCHAR(20) NOT NULL CHECK(payment IN ('cod','jeeb','alkuraimi')), items JSONB NOT NULL,
+    total BIGINT NOT NULL CHECK(total >= 0), status VARCHAR(20) NOT NULL DEFAULT 'new', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );`);
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM products');
+  if (rows[0].n === 0) {
+    await pool.query(`INSERT INTO products(name,category,price,old_price,sizes,description) VALUES
+      ('قميص رجالي أنيق','mens',8500,NULL,'M,L,XL,XXL','قميص أنيق للاستخدام اليومي'),
+      ('حذاء كلاسيكي فاخر','shoes',18000,22000,'40,41,42,43,44','حذاء كلاسيكي بتصميم راقٍ'),
+      ('طقم أطفال أنيق','kids',12000,NULL,'4,6,8,10,12','طقم مريح للأطفال')`);
+  }
+}
+
+app.get('/health', async (req, res) => {
+  try { await pool.query('SELECT 1'); res.json({ ok: true }); }
+  catch { res.status(503).json({ ok: false }); }
+});
+app.get('/api/products', async (req, res, next) => {
+  try { const r = await pool.query('SELECT id,name,category,price,old_price AS "oldPrice",sizes,description,image FROM products WHERE active=TRUE ORDER BY id DESC'); res.json(r.rows); }
+  catch (e) { next(e); }
+});
+app.get('/api/admin/me', admin, (req, res) => res.json({ authenticated: true, username: process.env.ADMIN_USERNAME }));
+app.post('/api/login', loginLimiter, async (req, res, next) => {
+  try {
+    const username = text(req.body.username, 80), password = String(req.body.password || '');
+    const ok = username === process.env.ADMIN_USERNAME && await bcrypt.compare(password, process.env.ADMIN_PASSWORD_HASH);
+    if (!ok) return res.status(401).json({ error: 'بيانات الدخول غير صحيحة' });
+    req.session.regenerate(err => {
+      if (err) return next(err);
+      req.session.admin = true;
+      req.session.save(err2 => err2 ? next(err2) : res.json({ ok: true }));
+    });
+  } catch (e) { next(e); }
+});
+app.post('/api/logout', admin, (req, res, next) => req.session.destroy(err => err ? next(err) : res.clearCookie('ad.sid', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict' }).json({ ok: true })));
+
+app.post('/api/admin/products', admin, async (req, res, next) => {
+  try {
+    const b = req.body, name = text(b.name, 120), category = text(b.category, 20), price = int(b.price);
+    const oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice);
+    const image = text(b.image, 1500);
+    if (!name || !['mens','kids','shoes'].includes(category) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || (image && !/^https:\/\//i.test(image))) return res.status(400).json({ error: 'تحقق من الاسم والقسم والسعر ورابط الصورة HTTPS' });
+    const r = await pool.query('INSERT INTO products(name,category,price,old_price,sizes,description,image) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [name,category,price,oldPrice,text(b.sizes,120),text(b.description,500),image]);
+    res.status(201).json({ id: r.rows[0].id });
+  } catch (e) { next(e); }
+});
+app.patch('/api/admin/products/:id', admin, async (req, res, next) => {
+  try {
+    const id = int(req.params.id), b = req.body, name = text(b.name,120), category = text(b.category,20), price = int(b.price), oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice), image = text(b.image,1500);
+    if (!Number.isSafeInteger(id) || id < 1 || !name || !['mens','kids','shoes'].includes(category) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice)||oldPrice<0)) || (image && !/^https:\/\//i.test(image))) return res.status(400).json({error:'بيانات المنتج غير صحيحة'});
+    const r = await pool.query('UPDATE products SET name=$1,category=$2,price=$3,old_price=$4,sizes=$5,description=$6,image=$7 WHERE id=$8 RETURNING id',[name,category,price,oldPrice,text(b.sizes,120),text(b.description,500),image,id]);
+    if (!r.rowCount) return res.status(404).json({error:'المنتج غير موجود'}); res.json({ok:true});
+  } catch(e){next(e);}
+});
+app.delete('/api/admin/products/:id', admin, async (req, res, next) => {
+  try { const id=int(req.params.id); if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'معرّف غير صحيح'}); const r=await pool.query('DELETE FROM products WHERE id=$1',[id]); if(!r.rowCount)return res.status(404).json({error:'المنتج غير موجود'}); res.json({ok:true}); }
+  catch(e){next(e);}
+});
+app.get('/api/admin/orders', admin, async (req,res,next)=>{
+  try { const r=await pool.query('SELECT id,customer,phone,address,payment,items,total,status,created_at FROM orders ORDER BY id DESC LIMIT 200'); res.json(r.rows); }
+  catch(e){next(e);}
+});
+app.patch('/api/admin/orders/:id', admin, async(req,res,next)=>{
+  try { const id=int(req.params.id), status=text(req.body.status,20); if(!Number.isSafeInteger(id)||id<1||!['new','confirmed','shipped','completed','cancelled'].includes(status))return res.status(400).json({error:'حالة الطلب غير صحيحة'}); const r=await pool.query('UPDATE orders SET status=$1 WHERE id=$2 RETURNING id',[status,id]); if(!r.rowCount)return res.status(404).json({error:'الطلب غير موجود'});res.json({ok:true}); }
+  catch(e){next(e);}
+});
+app.post('/api/orders', orderLimiter, async(req,res,next)=>{
+  try {
+    const b=req.body, customer=text(b.customer,100), phone=text(b.phone,30), address=text(b.address,300), payment=text(b.payment,20), raw=Array.isArray(b.items)?b.items.slice(0,25):[];
+    if(!customer||!/^[-+()\d\s]{7,30}$/.test(phone)||!address||!raw.length||!['cod','jeeb','alkuraimi'].includes(payment))return res.status(400).json({error:'يرجى إكمال بيانات الطلب بشكل صحيح'});
+    const ids=[...new Set(raw.map(x=>int(x.id)).filter(x=>Number.isSafeInteger(x)&&x>0))];
+    if(!ids.length)return res.status(400).json({error:'السلة غير صالحة'});
+    const result=await pool.query('SELECT id,name,price FROM products WHERE active=TRUE AND id=ANY($1::bigint[])',[ids]);
+    const map=new Map(result.rows.map(p=>[String(p.id),p])); let total=0; const items=[];
+    for(const x of raw){const id=int(x.id),qty=int(x.quantity),p=map.get(String(id));if(!p||!Number.isSafeInteger(qty)||qty<1||qty>20)return res.status(400).json({error:'يوجد منتج غير متاح أو كمية غير صحيحة'});total+=Number(p.price)*qty;items.push({id:p.id,name:p.name,price:Number(p.price),quantity:qty});}
+    const saved=await pool.query('INSERT INTO orders(customer,phone,address,payment,items,total) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,total',[customer,phone,address,payment,JSON.stringify(items),total]);
+    res.status(201).json({id:saved.rows[0].id,total:Number(saved.rows[0].total)});
+  } catch(e){next(e);}
+});
+
+app.use(express.static(path.join(__dirname,'public'), { maxAge: '1h', etag: true }));
+app.get('/robots.txt',(req,res)=>res.type('text/plain').send('User-agent: *\nAllow: /\nSitemap: https://' + req.get('host') + '/sitemap.xml\n'));
+app.get('/sitemap.xml',(req,res)=>res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://' + req.get('host') + '/</loc></url></urlset>')); 
+app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public','index.html')));
+app.use((err,req,res,next)=>{console.error(err); if(res.headersSent)return next(err);res.status(500).json({error:'حدث خطأ داخلي. حاول لاحقاً.'});});
+
+initDb().then(()=>app.listen(process.env.PORT||3000,'0.0.0.0',()=>console.log('Abu Dail store is running'))).catch(err=>{console.error('Database initialization failed',err);process.exit(1);});
