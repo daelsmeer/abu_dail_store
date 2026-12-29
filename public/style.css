@@ -26,7 +26,7 @@ nav a:hover{color:var(--gold-light)}
 .store-subtitle{margin:0 0 12px;color:#fff;font-size:clamp(19px,2.2vw,28px);line-height:1.6;font-weight:800}
 
 .eyebrow{color:#c5a16a;font-size:12px;font-weight:800}
-.hero h1{font-size:clamp(40px,5vw,65px);line-height:1.4;margin:13px 0 12px;font-weight:900;letter-spacing:-.7px}
+.hero h1:not(.store-title){font-size:clamp(40px,5vw,65px);line-height:1.4;margin:13px 0 12px;font-weight:900;letter-spacing:-.7px}
 .hero h1 em{font-style:normal;color:var(--gold-light)}
 .hero p{max-width:600px;margin:0 0 24px;color:#c9c0b2;font-size:14px;line-height:2.1}
 .primary{display:inline-flex;align-items:center;justify-content:center;gap:13px;padding:13px 27px;border:1px solid #d1ad72;background:linear-gradient(135deg,#e0bd7c,#a77b40);color:#17110a;text-decoration:none;font:900 13px Cairo;cursor:pointer;transition:transform .2s,filter .2s}
