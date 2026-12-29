@@ -116,16 +116,6 @@ body.viewer-open{overflow:hidden}
  .hero .primary{padding:10px 15px;font-size:11px}
  .hero-assurance{gap:9px 16px;margin-top:18px;font-size:9px}
  .features{grid-template-columns:1fr;gap:8px;padding:16px 10px;font-size:11px}
- .collections{padding:36px 14px 5px}
- .collections-heading{margin-bottom:17px}
- .collections-heading h2{font-size:27px}
- .collections-heading p{font-size:11px;line-height:1.8}
- .collection-grid{grid-template-columns:1fr;gap:12px}
- .collection-card{min-height:208px;padding:22px 22px}
- .collection-symbol{width:35px;height:35px;margin-bottom:9px;font-size:20px}
- .collection-card strong{font-size:24px}
- .collection-description{font-size:11px;line-height:1.85;margin-top:5px}
- .collection-link{margin-top:11px;font-size:11px}
  .products{padding:43px 14px 58px}
  .sectionhead{display:block;padding-bottom:13px}
  .sectionhead h2{font-size:26px;margin-bottom:14px}
