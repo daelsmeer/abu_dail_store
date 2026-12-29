@@ -99,3 +99,63 @@ body.viewer-open{overflow:hidden}
  .viewer-caption>strong{font-size:13px}
  .viewer-prices strong{font-size:15px}
 }
+
+/* Abu Dael signature identity — obsidian & gold */
+:root{--ink:#090806;--gold:#b98b45;--gold2:#f0d59a;--paper:#f6f3ed}
+body{background:#f6f3ed}
+.announcement{background:#090806;color:#e7c98d;border-bottom:1px solid #755326;letter-spacing:.15px}
+header{background:linear-gradient(110deg,#080706,#17130d 55%,#080706);border-bottom:1px solid #9b743c;box-shadow:0 8px 28px #0002}
+.brand-logo{width:54px;height:62px;object-fit:contain;display:block;filter:drop-shadow(0 3px 8px #0008)}
+.brand b{font-size:18px;letter-spacing:.2px;color:#f2d59a}
+.brand small{color:#bcb3a2;font-size:10px}
+.hero{position:relative;isolation:isolate;min-height:500px;background:radial-gradient(ellipse at 78% 45%,#342513 0,#17110a 29%,#080706 72%);border-bottom:1px solid #86612e}
+.hero:before{content:"";position:absolute;inset:16px;border:1px solid #98703b;opacity:.55;pointer-events:none;z-index:-1}
+.hero:after{content:"";position:absolute;width:560px;height:560px;border:1px solid #a37b42;border-radius:50%;left:-210px;top:-290px;opacity:.16;pointer-events:none;z-index:-1}
+.hero>div:first-child{position:relative;z-index:1}
+.hero h1{font-size:clamp(43px,5.7vw,76px);line-height:1.28;text-shadow:0 5px 24px #0009}
+.hero em{background:linear-gradient(100deg,#fff0be,#c18b3f 55%,#f1d69a);background-clip:text;-webkit-background-clip:text;color:transparent}
+.hero p{color:#d0c6b5}
+.hero-art{width:345px;height:390px;flex:0 0 345px;transform:none;background:linear-gradient(145deg,#1a150d,#080706);border:1px solid #a27a42;box-shadow:0 25px 80px #0009;overflow:hidden;padding:12px}
+.hero-art:before{inset:8px;border-color:#d5ad6c;opacity:.65}
+.hero-art:after{inset:15px;border-color:#6d502b;opacity:.8}
+.hero-logo{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 10px 20px #0009)}
+.features{background:linear-gradient(90deg,#17120b,#2a2114,#17120b);color:#e8d1a1;border-top:1px solid #594326;border-bottom:1px solid #594326}
+.products{max-width:1280px}
+.sectionhead h2{color:#17120c}
+.eyebrow.dark{color:#9a7138}
+.filters button{border-radius:3px}
+.filters button.active{background:linear-gradient(135deg,#1b1710,#090806);border-color:#a7834d;color:#f4dba8}
+.subcategorybar{background:#eee8dc;border-color:#ded2bf;border-right-color:#a77c3e}
+.product{border-radius:3px;box-shadow:0 5px 20px #281b0d0a}
+.product:hover{border-color:#b99a68;box-shadow:0 18px 42px #24190d1c}
+.productpic{background:#eee9df}
+.product button{background:linear-gradient(120deg,#19150e,#080706);border-color:#97713d}
+.product button:hover{background:linear-gradient(120deg,#d4b273,#a87b3c);border-color:#a87b3c}
+footer{background:radial-gradient(ellipse at 50% 0,#241b10,#080706 70%);border-top:2px solid #96703b}
+footer .brand-logo{width:66px;height:76px}
+footer .brand b{color:#efd49a}
+.image-viewer{padding:clamp(8px,2vw,28px);background:rgba(3,3,3,.96);backdrop-filter:blur(12px)}
+.image-viewer-panel{width:min(1120px,96vw);height:min(94vh,920px);max-height:94vh;padding:16px;background:linear-gradient(145deg,#17130d,#070706);border:1px solid #b18a4c;box-shadow:0 28px 100px #000c;justify-content:center;gap:10px}
+#viewerImage{width:100%;height:calc(100% - 76px);max-width:100%;max-height:none;object-fit:contain;background:#050505}
+.viewer-close{top:12px;left:12px;width:46px;height:46px;border:1px solid #d0a766;border-radius:50%;background:#090806;color:#f4dba8;box-shadow:0 4px 18px #0008}
+.viewer-close:hover{background:#a47a3e;color:#090806}
+.viewer-caption{min-height:55px;padding:8px 14px 4px;border-top:1px solid #5c4729}
+.viewer-caption>strong{color:#f0d59a}
+.viewer-prices strong{color:#f1d59a}
+.viewer-prices del{color:#b8aa93}
+@media(max-width:760px){
+ .brand-logo{width:43px;height:50px}
+ .brand b{font-size:14px}
+ .brand small{font-size:8px}
+ .hero{background:radial-gradient(ellipse at 50% 12%,#332513,#0a0806 70%);padding:34px 22px 36px}
+ .hero:before{inset:8px}
+ .hero-art{width:min(230px,68vw);height:250px;flex:0 0 250px;padding:8px}
+ .hero h1{font-size:clamp(36px,10vw,49px)}
+ .features{grid-template-columns:1fr;gap:12px}
+ .image-viewer{padding:6px}
+ .image-viewer-panel{width:100%;height:94vh;max-height:94vh;padding:8px}
+ #viewerImage{height:calc(100% - 86px);width:100%;max-height:none;object-fit:contain}
+ .viewer-caption{min-height:70px;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;padding:8px 7px}
+ .viewer-close{top:8px;left:8px;width:40px;height:40px}
+}
+@media(max-width:380px){.brand small{max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hero-art{height:220px;flex-basis:220px}}
