@@ -38,7 +38,7 @@ const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 8, standardHeaders:
 const admin = (req, res, next) => req.session && req.session.admin === true ? next() : res.status(401).json({ error: 'يلزم تسجيل الدخول' });
 const text = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 const int = v => Number.isSafeInteger(Number(v)) ? Number(v) : NaN;
-const allowedSubcategories = { mens: ['mens-pants','mens-shirts','mens-undershirts','mens-maawiz','mens-shawls','mens-other'], kids: ['kids-pants','kids-shirts','kids-undershirts','kids-maawiz','kids-shawls','kids-other'], shoes: ['shoes-girls','shoes-boys','shoes-youth','shoes-men-sandals','shoes-men-boots','shoes-men','shoes-women-boots','shoes-women-sandals','shoes-women-booties','shoes-women'] };
+const allowedSubcategories = { mens: ['mens-pants','mens-shirts','mens-undershirts','mens-maawiz','mens-shawls','mens-other'], kids: ['kids-pants','kids-shirts','kids-undershirts','kids-maawiz','kids-shawls','kids-other'], shoes: ['shoes-girls','shoes-boys','shoes-youth','shoes-men-sandals','shoes-men-boots','shoes-men-booties','shoes-men','shoes-women-boots','shoes-women-sandals','shoes-women-booties','shoes-women'] };
 
 // Same-origin check for all state-changing browser requests.
 app.use('/api', (req, res, next) => {
