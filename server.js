@@ -190,6 +190,18 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
   }
 });
 
+// Google Search Console verification must bypass the SPA fallback and remain public.
+const googleVerificationBody = 'google-site-verification: googled008390d58f46548.html';
+app.get('/googled008390d58f46548.html', (req, res) => {
+  res.status(200).type('text/plain; charset=utf-8').send(googleVerificationBody);
+});
+// Other Google verification HTML files are served only when the real file exists in public/.
+app.get(/^\\/google[^/]*\\.html$/i, (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', path.basename(req.path)), err => {
+    if (err && !res.headersSent) res.sendStatus(404);
+  });
+});
+
 app.use(express.static(path.join(__dirname,'public'), { maxAge: '1h', etag: true }));
 app.get('/robots.txt',(req,res)=>res.type('text/plain').send('User-agent: *\nAllow: /\nSitemap: https://' + req.get('host') + '/sitemap.xml\n'));
 app.get('/sitemap.xml',(req,res)=>res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://' + req.get('host') + '/</loc></url></urlset>')); 
