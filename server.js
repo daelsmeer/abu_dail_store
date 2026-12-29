@@ -26,7 +26,7 @@ app.use(helmet({
   } }, referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
 app.use(compression());
-app.use(express.json({ limit: '256kb' }));
+app.use(express.json({ limit: '3mb' }));
 app.use(session({
   store: new PgSession({ pool, tableName: 'user_sessions', createTableIfMissing: true, pruneSessionInterval: 15 * 60 }),
   name: 'ad.sid', secret: process.env.SESSION_SECRET, resave: false, saveUninitialized: false,
@@ -97,16 +97,18 @@ app.post('/api/admin/products', admin, async (req, res, next) => {
   try {
     const b = req.body, name = text(b.name, 120), category = text(b.category, 20), price = int(b.price);
     const oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice);
-    const image = text(b.image, 1500);
-    if (!name || !['mens','kids','shoes'].includes(category) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || (image && !/^https:\/\//i.test(image))) return res.status(400).json({ error: 'تحقق من الاسم والقسم والسعر ورابط الصورة HTTPS' });
+    const image = String(b.image ?? '').trim();
+    const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || (/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) && image.length <= 2800000 && Buffer.from(image.split(',')[1], 'base64').length <= 2 * 1024 * 1024);
+    if (!name || !['mens','kids','shoes'].includes(category) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || !validImage) return res.status(400).json({ error: 'تحقق من بيانات المنتج والصورة (الحد الأقصى للصورة 2 ميجابايت)' });
     const r = await pool.query('INSERT INTO products(name,category,price,old_price,sizes,description,image) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [name,category,price,oldPrice,text(b.sizes,120),text(b.description,500),image]);
     res.status(201).json({ id: r.rows[0].id });
   } catch (e) { next(e); }
 });
 app.patch('/api/admin/products/:id', admin, async (req, res, next) => {
   try {
-    const id = int(req.params.id), b = req.body, name = text(b.name,120), category = text(b.category,20), price = int(b.price), oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice), image = text(b.image,1500);
-    if (!Number.isSafeInteger(id) || id < 1 || !name || !['mens','kids','shoes'].includes(category) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice)||oldPrice<0)) || (image && !/^https:\/\//i.test(image))) return res.status(400).json({error:'بيانات المنتج غير صحيحة'});
+    const id = int(req.params.id), b = req.body, name = text(b.name,120), category = text(b.category,20), price = int(b.price), oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice), image = String(b.image ?? '').trim();
+    const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || (/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) && image.length <= 2800000 && Buffer.from(image.split(',')[1], 'base64').length <= 2 * 1024 * 1024);
+    if (!Number.isSafeInteger(id) || id < 1 || !name || !['mens','kids','shoes'].includes(category) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice)||oldPrice<0)) || !validImage) return res.status(400).json({error:'بيانات المنتج أو الصورة غير صحيحة (الحد الأقصى للصورة 2 ميجابايت)'});
     const r = await pool.query('UPDATE products SET name=$1,category=$2,price=$3,old_price=$4,sizes=$5,description=$6,image=$7 WHERE id=$8 RETURNING id',[name,category,price,oldPrice,text(b.sizes,120),text(b.description,500),image,id]);
     if (!r.rowCount) return res.status(404).json({error:'المنتج غير موجود'}); res.json({ok:true});
   } catch(e){next(e);}
