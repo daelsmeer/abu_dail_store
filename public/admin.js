@@ -4,7 +4,20 @@ function showDashboard(){ $('#loginPanel').hidden=true;$('#dashboard').hidden=fa
 async function check(){try{await api('/api/admin/me');showDashboard()}catch{$('#loginPanel').hidden=false;$('#dashboard').hidden=true}}
 $('#loginForm').onsubmit=async e=>{e.preventDefault();$('#loginError').textContent='';const f=new FormData(e.target);try{await api('/api/login',{method:'POST',body:JSON.stringify({username:f.get('username'),password:f.get('password')})});showDashboard()}catch(err){$('#loginError').textContent=err.message}};
 $('#logout').onclick=async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}finally{location.reload()}};
-$('#productForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),data=Object.fromEntries(f.entries());try{await api('/api/admin/products',{method:'POST',body:JSON.stringify(data)});e.target.reset();$('#productMsg').textContent='تم حفظ المنتج';refresh()}catch(err){$('#productMsg').textContent=err.message}};
+async function imageFileToDataUrl(file){
+ if(!file)return '';
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('اختر صورة JPG أو PNG أو WEBP');
+ if(file.size>10*1024*1024)throw new Error('حجم الصورة الأصلية يجب ألا يتجاوز 10 ميجابايت');
+ const source=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('تعذرت قراءة الصورة'));reader.readAsDataURL(file)});
+ const img=await new Promise((resolve,reject)=>{const el=new Image();el.onload=()=>resolve(el);el.onerror=()=>reject(new Error('ملف الصورة غير صالح'));el.src=source});
+ const scale=Math.min(1,1400/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+ const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,canvas.width,canvas.height);
+ let out=canvas.toDataURL('image/webp',0.82);if(out.length>2800000)out=canvas.toDataURL('image/jpeg',0.72);
+ if(out.length>2800000)throw new Error('الصورة كبيرة بعد الضغط؛ اختر صورة أصغر');
+ return out;
+}
+$('#productImageFile').onchange=()=>{const file=$('#productImageFile').files[0],preview=$('#imagePreview');preview.innerHTML='';if(!file){preview.hidden=true;return}const url=URL.createObjectURL(file),img=document.createElement('img');img.src=url;img.alt='معاينة صورة المنتج';preview.append(img);preview.hidden=false};
+$('#productForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),data=Object.fromEntries(f.entries()),file=$('#productImageFile').files[0];delete data.imageFile;try{if(file)data.image=await imageFileToDataUrl(file);await api('/api/admin/products',{method:'POST',body:JSON.stringify(data)});e.target.reset();$('#imagePreview').hidden=true;$('#imagePreview').innerHTML='';$('#productMsg').textContent='تم حفظ المنتج وصورته بنجاح';refresh()}catch(err){$('#productMsg').textContent=err.message}};
 async function refresh(){try{const [ps,os]=await Promise.all([api('/api/products'),api('/api/admin/orders')]);adminProducts=ps;$('#productCount').textContent=ps.length;$('#orderCount').textContent=os.length;renderProducts(ps);renderOrders(os)}catch(e){alert(e.message)}}
 function renderProducts(ps){const root=$('#productsAdmin');root.innerHTML='';ps.forEach(p=>{const row=document.createElement('div');row.className='adminlistitem';const info=document.createElement('div');const name=document.createElement('b');name.textContent=p.name;const small=document.createElement('small');small.textContent=`${p.price} ر.ي · ${p.sizes||'بدون مقاسات'}`;info.append(name,small);const del=document.createElement('button');del.className='danger';del.textContent='حذف';del.onclick=async()=>{if(!confirm('هل تريد حذف هذا المنتج؟'))return;try{await api('/api/admin/products/'+p.id,{method:'DELETE'});refresh()}catch(e){alert(e.message)}};row.append(info,del);root.append(row)})}
 const statuses={new:'جديد',confirmed:'مؤكد',shipped:'تم الشحن',completed:'مكتمل',cancelled:'ملغي'};
