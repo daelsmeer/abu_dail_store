@@ -5,7 +5,7 @@ $('#productCategory').onchange=populateSubcategories;populateSubcategories();
 async function api(url,options={}){const r=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.error||'تعذر تنفيذ الطلب');return d}
 function showDashboard(){ $('#loginPanel').hidden=true;$('#dashboard').hidden=false;refresh(); }
 async function check(){try{await api('/api/admin/me');showDashboard()}catch{$('#loginPanel').hidden=false;$('#dashboard').hidden=true}}
-$('#loginForm').onsubmit=async e=>{e.preventDefault();$('#loginError').textContent='';const f=new FormData(e.target);try{await api('/api/login',{method:'POST',body:JSON.stringify({username:f.get('username'),password:f.get('password')})});showDashboard()}catch(err){$('#loginError').textContent=err.message}};
+$('#loginForm').onsubmit=async e=>{e.preventDefault();$('#loginError').textContent='';const f=new FormData(e.target);try{await api('/api/login',{method:'POST',body:JSON.stringify({password:f.get('password')})});showDashboard()}catch(err){$('#loginError').textContent=err.message}};
 $('#logout').onclick=async()=>{try{await api('/api/logout',{method:'POST',body:'{}'})}finally{location.reload()}};
 async function imageFileToDataUrl(file){
  if(!file)return '';
