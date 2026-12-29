@@ -38,6 +38,7 @@ const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 8, standardHeaders:
 const admin = (req, res, next) => req.session && req.session.admin === true ? next() : res.status(401).json({ error: 'يلزم تسجيل الدخول' });
 const text = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 const int = v => Number.isSafeInteger(Number(v)) ? Number(v) : NaN;
+const allowedSubcategories = { mens: ['mens-pants','mens-shirts','mens-undershirts','mens-maawiz','mens-shawls','mens-other'], kids: ['kids-pants','kids-shirts','kids-undershirts','kids-maawiz','kids-shawls','kids-other'], shoes: ['shoes-girls','shoes-boys','shoes-youth','shoes-men-sandals','shoes-men-boots','shoes-men','shoes-women-boots','shoes-women-sandals','shoes-women-booties','shoes-women'] };
 
 // Same-origin check for all state-changing browser requests.
 app.use('/api', (req, res, next) => {
@@ -51,7 +52,7 @@ app.use('/api', (req, res, next) => {
 
 async function initDb() {
   await pool.query(`CREATE TABLE IF NOT EXISTS products (
-    id BIGSERIAL PRIMARY KEY, name VARCHAR(120) NOT NULL, category VARCHAR(20) NOT NULL CHECK(category IN ('mens','kids','shoes')),
+    id BIGSERIAL PRIMARY KEY, name VARCHAR(120) NOT NULL, category VARCHAR(20) NOT NULL CHECK(category IN ('mens','kids','shoes')), subcategory VARCHAR(40) NOT NULL DEFAULT '',
     price INTEGER NOT NULL CHECK(price >= 0), old_price INTEGER CHECK(old_price IS NULL OR old_price >= 0),
     sizes VARCHAR(120) NOT NULL DEFAULT '', description VARCHAR(500) NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '',
     active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -61,6 +62,7 @@ async function initDb() {
     payment VARCHAR(20) NOT NULL CHECK(payment IN ('cod','jeeb','alkuraimi')), items JSONB NOT NULL,
     total BIGINT NOT NULL CHECK(total >= 0), status VARCHAR(20) NOT NULL DEFAULT 'new', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );`);
+  await pool.query("ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory VARCHAR(40) NOT NULL DEFAULT ''");
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM products');
   if (rows[0].n === 0) {
     await pool.query(`INSERT INTO products(name,category,price,old_price,sizes,description) VALUES
@@ -75,7 +77,7 @@ app.get('/health', async (req, res) => {
   catch { res.status(503).json({ ok: false }); }
 });
 app.get('/api/products', async (req, res, next) => {
-  try { const r = await pool.query('SELECT id,name,category,price,old_price AS "oldPrice",sizes,description,image FROM products WHERE active=TRUE ORDER BY id DESC'); res.json(r.rows); }
+  try { const r = await pool.query('SELECT id,name,category,subcategory,price,old_price AS "oldPrice",sizes,description,image FROM products WHERE active=TRUE ORDER BY id DESC'); res.json(r.rows); }
   catch (e) { next(e); }
 });
 app.get('/api/admin/me', admin, (req, res) => res.json({ authenticated: true, username: process.env.ADMIN_USERNAME }));
@@ -95,21 +97,21 @@ app.post('/api/logout', admin, (req, res, next) => req.session.destroy(err => er
 
 app.post('/api/admin/products', admin, async (req, res, next) => {
   try {
-    const b = req.body, name = text(b.name, 120), category = text(b.category, 20), price = int(b.price);
+    const b = req.body, name = text(b.name, 120), category = text(b.category, 20), subcategory = text(b.subcategory, 40), price = int(b.price);
     const oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice);
     const image = String(b.image ?? '').trim();
     const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || (/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) && image.length <= 2800000 && Buffer.from(image.split(',')[1], 'base64').length <= 2 * 1024 * 1024);
     if (!name || !['mens','kids','shoes'].includes(category) || !allowedSubcategories[category].includes(subcategory) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || !validImage) return res.status(400).json({ error: 'تحقق من بيانات المنتج والصورة (الحد الأقصى للصورة 2 ميجابايت)' });
-    const r = await pool.query('INSERT INTO products(name,category,price,old_price,sizes,description,image) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id', [name,category,price,oldPrice,text(b.sizes,120),text(b.description,500),image]);
+    const r = await pool.query('INSERT INTO products(name,category,subcategory,price,old_price,sizes,description,image) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [name,category,subcategory,price,oldPrice,text(b.sizes,120),text(b.description,500),image]);
     res.status(201).json({ id: r.rows[0].id });
   } catch (e) { next(e); }
 });
 app.patch('/api/admin/products/:id', admin, async (req, res, next) => {
   try {
-    const id = int(req.params.id), b = req.body, name = text(b.name,120), category = text(b.category,20), price = int(b.price), oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice), image = String(b.image ?? '').trim();
+    const id = int(req.params.id), b = req.body, name = text(b.name,120), category = text(b.category,20), subcategory = text(b.subcategory,40), price = int(b.price), oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice), image = String(b.image ?? '').trim();
     const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || (/^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(image) && image.length <= 2800000 && Buffer.from(image.split(',')[1], 'base64').length <= 2 * 1024 * 1024);
-    if (!Number.isSafeInteger(id) || id < 1 || !name || !['mens','kids','shoes'].includes(category) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice)||oldPrice<0)) || !validImage) return res.status(400).json({error:'بيانات المنتج أو الصورة غير صحيحة (الحد الأقصى للصورة 2 ميجابايت)'});
-    const r = await pool.query('UPDATE products SET name=$1,category=$2,price=$3,old_price=$4,sizes=$5,description=$6,image=$7 WHERE id=$8 RETURNING id',[name,category,price,oldPrice,text(b.sizes,120),text(b.description,500),image,id]);
+    if (!Number.isSafeInteger(id) || id < 1 || !name || !['mens','kids','shoes'].includes(category) || !allowedSubcategories[category].includes(subcategory) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice)||oldPrice<0)) || !validImage) return res.status(400).json({error:'بيانات المنتج أو الصورة غير صحيحة (الحد الأقصى للصورة 2 ميجابايت)'});
+    const r = await pool.query('UPDATE products SET name=$1,category=$2,subcategory=$3,price=$4,old_price=$5,sizes=$6,description=$7,image=$8 WHERE id=$9 RETURNING id',[name,category,subcategory,price,oldPrice,text(b.sizes,120),text(b.description,500),image,id]);
     if (!r.rowCount) return res.status(404).json({error:'المنتج غير موجود'}); res.json({ok:true});
   } catch(e){next(e);}
 });
