@@ -253,6 +253,7 @@ app.get('/abu-dail-owner-portal-7f3c91', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 app.get('/admin.html', (req, res) => res.sendStatus(404));
+app.get('/abu-dail-security-center-83a19d',(req,res)=>{res.setHeader('Cache-Control','no-store');res.sendFile(path.join(__dirname,'public','security.html'));});
 
 // Google Search Console verification must bypass the SPA fallback and remain public.
 const googleVerificationBody = 'google-site-verification: googled008390d58f46548.html';
