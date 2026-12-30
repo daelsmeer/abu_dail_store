@@ -144,6 +144,25 @@ app.get('/api/admin/visitors', admin, async (req,res,next)=>{
   } catch(e){next(e);}
 });
 app.get('/api/admin/me', admin, (req, res) => res.json({ authenticated: true }));
+app.get('/api/admin/gemini-status', admin, async (req, res) => {
+  if (!env.GEMINI_API_KEY) return res.json({ configured: false, connected: false, message: 'GEMINI_API_KEY غير مضبوط في بيئة الخادم.' });
+  try {
+    const upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with OK only.' }] }], generationConfig: { maxOutputTokens: 8 } }),
+      signal: AbortSignal.timeout(10000)
+    });
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return res.status(502).json({ configured: true, connected: false, http_status: upstream.status, message: String(data?.error?.message || 'رفضت خدمة Gemini الطلب.').slice(0, 300) });
+    const reply = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim();
+    if (!reply) return res.status(502).json({ configured: true, connected: false, message: 'استجاب Gemini دون نص قابل للاستخدام.' });
+    res.json({ configured: true, connected: true, model: 'gemini-3.5-flash-lite', message: 'اتصال Gemini يعمل بنجاح.' });
+  } catch (err) {
+    console.error('Gemini connection check failed:', err.message);
+    res.status(502).json({ configured: true, connected: false, message: 'تعذر الوصول إلى Gemini من الخادم. تحقق من الشبكة والسجلات.' });
+  }
+});
 app.get('/api/admin/security',admin,async(req,res,next)=>{try{const [totals,recent]=await Promise.all([pool.query("SELECT COUNT(*) FILTER (WHERE created_at>=NOW()-INTERVAL '24 hours')::int AS events_24h,COUNT(*) FILTER (WHERE severity='high' AND created_at>=NOW()-INTERVAL '24 hours')::int AS high_24h,COUNT(*) FILTER (WHERE severity='medium' AND created_at>=NOW()-INTERVAL '24 hours')::int AS medium_24h FROM security_events"),pool.query('SELECT id,created_at,ip_address,event_type,severity,request_path,details FROM security_events ORDER BY created_at DESC LIMIT 100')]);const now=Date.now(),blocks=[...temporaryBlocks.entries()].filter(([,until])=>until>now).map(([ip,until])=>({ip_address:ip,expires_at:new Date(until).toISOString()}));res.json({summary:totals.rows[0],events:recent.rows,temporary_blocks:blocks})}catch(e){next(e)}});
 app.post('/api/login', loginLimiter, async (req, res, next) => {
   try {
@@ -198,9 +217,9 @@ app.post('/api/orders', orderLimiter, async(req,res,next)=>{
     if(!customer||!/^[-+()\d\s]{7,30}$/.test(phone)||!address||!raw.length||!['cod','jeeb','alkuraimi'].includes(payment))return res.status(400).json({error:'يرجى إكمال بيانات الطلب بشكل صحيح'});
     const ids=[...new Set(raw.map(x=>int(x.id)).filter(x=>Number.isSafeInteger(x)&&x>0))];
     if(!ids.length)return res.status(400).json({error:'السلة غير صالحة'});
-    const result=await pool.query('SELECT id,name,price FROM products WHERE active=TRUE AND id=ANY($1::bigint[])',[ids]);
+    const result=await pool.query('SELECT id,name,category,subcategory,price FROM products WHERE active=TRUE AND id=ANY($1::bigint[])',[ids]);
     const map=new Map(result.rows.map(p=>[String(p.id),p])); let total=0; const items=[];
-    for(const x of raw){const id=int(x.id),qty=int(x.quantity),p=map.get(String(id));if(!p||!Number.isSafeInteger(qty)||qty<1||qty>20)return res.status(400).json({error:'يوجد منتج غير متاح أو كمية غير صحيحة'});total+=Number(p.price)*qty;items.push({id:p.id,name:p.name,price:Number(p.price),quantity:qty});}
+    for(const x of raw){const id=int(x.id),qty=int(x.quantity),p=map.get(String(id));if(!p||!Number.isSafeInteger(qty)||qty<1||qty>20)return res.status(400).json({error:'يوجد منتج غير متاح أو كمية غير صحيحة'});total+=Number(p.price)*qty;items.push({id:p.id,name:p.name,category:p.category,subcategory:p.subcategory,price:Number(p.price),quantity:qty});}
     const saved=await pool.query('INSERT INTO orders(customer,phone,address,payment,items,total) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,total',[customer,phone,address,payment,JSON.stringify(items),total]);
     res.status(201).json({id:saved.rows[0].id,total:Number(saved.rows[0].total)});
   } catch(e){next(e);}
@@ -236,13 +255,13 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
       }),
       signal: AbortSignal.timeout(12000)
     });
-    if (!upstream.ok) throw new Error('Gemini request failed');
+    if (!upstream.ok) { const failure = await upstream.json().catch(() => ({})); throw new Error('Gemini HTTP ' + upstream.status + ': ' + String(failure?.error?.message || 'request failed').slice(0, 240)); }
     const data = await upstream.json();
     const reply = data?.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim();
     if (!reply) throw new Error('Empty Gemini response');
     res.json({reply: reply.slice(0,1800)});
   } catch (err) {
-    console.error('Chat service unavailable');
+    console.error('Chat service unavailable:', err.message);
     res.json({reply:'عذراً، تعذر الرد الآلي الآن. تم حفظ رسالتك، ويمكنك التواصل مباشرة على 772008486 أو 770352055.'});
   }
 });
