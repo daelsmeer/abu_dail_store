@@ -213,15 +213,30 @@ app.post('/api/login', loginLimiter, async (req, res, next) => {
 app.post('/api/logout', admin, (req, res, next) => req.session.destroy(err => err ? next(err) : res.clearCookie('ad.sid', { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax' }).json({ ok: true })));
 
 app.post('/api/admin/products', admin, async (req, res, next) => {
+  let client;
   try {
     const b = req.body, name = text(b.name, 120), category = text(b.category, 20), subcategory = text(b.subcategory, 40), price = int(b.price);
     const oldPrice = b.oldPrice === '' || b.oldPrice == null ? null : int(b.oldPrice);
-    const image = String(b.image ?? '').trim();
-    const validImage = !image || (/^https:\/\//i.test(image) && image.length <= 1500) || validImageData(image);
-    if (!name || !['mens','kids','shoes'].includes(category) || !allowedSubcategories[category].includes(subcategory) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || !validImage) return res.status(400).json({ error: 'تحقق من بيانات المنتج والصورة (الحد الأقصى للصورة 2 ميجابايت)' });
-    const r = await pool.query('INSERT INTO products(name,category,subcategory,price,old_price,sizes,description,image) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [name,category,subcategory,price,oldPrice,text(b.sizes,120),text(b.description,500),image]);
-    res.status(201).json({ id: r.rows[0].id });
+    const suppliedImages = Array.isArray(b.images) ? b.images : null;
+    const images = suppliedImages ? suppliedImages.map(x => String(x ?? '').trim()) : [String(b.image ?? '').trim()];
+    const validImages = images.length >= 1 && images.length <= 6 && images.every(image => !image || ((/^https:\/\//i.test(image) && image.length <= 1500) || validImageData(image)));
+    if (!name || !['mens','kids','shoes'].includes(category) || !allowedSubcategories[category].includes(subcategory) || !Number.isSafeInteger(price) || price < 0 || (oldPrice !== null && (!Number.isSafeInteger(oldPrice) || oldPrice < 0)) || !validImages) return res.status(400).json({ error: 'تحقق من بيانات المنتج والصور؛ يمكنك رفع حتى 6 صور' });
+    client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const ids = [];
+      for (const image of images) {
+        const r = await client.query('INSERT INTO products(name,category,subcategory,price,old_price,sizes,description,image) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [name,category,subcategory,price,oldPrice,text(b.sizes,120),text(b.description,500),image]);
+        ids.push(r.rows[0].id);
+      }
+      await client.query('COMMIT');
+      res.status(201).json({ ids, count: ids.length });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
   } catch (e) { next(e); }
+  finally { if (client) client.release(); }
 });
 app.patch('/api/admin/products/:id', admin, async (req, res, next) => {
   try {
