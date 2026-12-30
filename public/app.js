@@ -64,7 +64,7 @@ const cats={mens:'ملابس رجالية',kids:'ملابس أولاد',shoes:'�
 const subcats={'shoes-girls':'أحذية بناتي','shoes-boys':'أحذية ولادي','shoes-youth':'أحذية شبابي','shoes-men-sandals':'صنادل رجالي','shoes-men-boots':'جزمات رجالي','shoes-men-booties':'بواتي رجالي','shoes-men':'أحذية رجالي','shoes-women-boots':'جزمات نسائي','shoes-women-sandals':'صنادل نسائي','shoes-women-booties':'بواتي نسائي','shoes-women':'أحذية نسائي','mens-pants':'بناطيل رجالي','mens-shirts':'شمزات رجالي','mens-undershirts':'فنائل رجالي','mens-maawiz':'معاوز رجالي','mens-shawls':'شيلان رجالي','mens-other':'ملابس رجالية أخرى','kids-pants':'بناطيل أولادي','kids-shirts':'قمصان أولادي','kids-undershirts':'فنائل أولادي','kids-maawiz':'معاوز أولادي','kids-shawls':'شيلان أولادي','kids-other':'ملابس أولادي أخرى'};
 const subgroups={all:Object.keys(subcats),shoes:Object.keys(subcats).filter(k=>k.startsWith('shoes-')),clothing:Object.keys(subcats).filter(k=>k.startsWith('mens-')||k.startsWith('kids-'))};
 function updateSubcategoryOptions(){const group=document.querySelector('.filters button.active')?.dataset.filter||'all',sel=$('#subcategoryFilter'),old=sel.value;sel.innerHTML='<option value="all">جميع التصنيفات</option>';for(const key of subgroups[group]){const op=document.createElement('option');op.value=key;op.textContent=subcats[key];sel.append(op)}sel.value=subgroups[group].includes(old)?old:'all'}
-async function load(){try{products=await (await fetch('/api/products')).json();render()}catch(e){$('#productGrid').textContent='تعذر تحميل المنتجات حالياً.'}}
+async function load(){try{const response=await fetch('/api/products');if(!response.ok)throw new Error('catalog unavailable');products=await response.json();render()}catch(e){$('#productGrid').textContent='تعذر تحميل المنتجات حالياً. تحقق من اتصال الإنترنت وحاول مجدداً.'}}
 function money(v){return Number(v||0).toLocaleString('ar-YE')+' ر.ي'}
 function validProductImage(value){return typeof value==='string'&&(value.startsWith('data:image/')||value.startsWith('https://')||value.startsWith('http://'))}
 function openImage(p){if(!validProductImage(p.image))return;const modal=$('#imageViewer'),img=$('#viewerImage');img.src=p.image;img.alt='صورة واضحة للمنتج: '+p.name;$('#viewerTitle').textContent=p.name;$('#viewerPrice').textContent=money(p.price);$('#viewerOldPrice').textContent=Number(p.oldPrice)>Number(p.price)?money(p.oldPrice):'';modal.classList.add('show');modal.setAttribute('aria-hidden','false');document.body.classList.add('viewer-open');$('#viewerClose').focus()}
@@ -97,8 +97,19 @@ $('#checkout').onsubmit=async e=>{
     const message='🛍️ طلب جديد من متجر أبو دائل\n'+'━━━━━━━━━━━━━━\n'+'رقم الطلب: #'+data.id+'\n\n'+'👤 بيانات العميل\n'+'الاسم: '+body.customer+'\n'+'الهاتف: '+body.phone+'\n'+'العنوان: '+body.address+'\n'+'طريقة الدفع: '+(paymentNames[body.payment]||body.payment)+'\n\n'+'📦 تفاصيل المنتجات\n'+itemLines+'\n\n'+'💰 إجمالي الطلب: '+money(data.total)+'\n'+'━━━━━━━━━━━━━━\nيرجى تأكيد استلام الطلب.';
     cart=[];drawCart();
     submitButton.disabled=true;submitButton.textContent='تم تسجيل الطلب — جارٍ فتح واتساب...';
-    alert('تم تسجيل الطلب رقم #'+data.id+'. سيتم فتح واتساب مع تفاصيل المنتجات وروابط صورها.');
-    location.href='https://wa.me/967772008486?text='+encodeURIComponent(message);
+    const encodedMessage=encodeURIComponent(message);
+    const whatsappAppUrl='whatsapp://send?phone=967772008486&text='+encodedMessage;
+    const whatsappWebUrl='https://wa.me/967772008486?text='+encodedMessage;
+    if(/Android/i.test(navigator.userAgent)){
+      let appOpened=false;
+      const markAppOpened=()=>{if(document.visibilityState==='hidden')appOpened=true;};
+      document.addEventListener('visibilitychange',markAppOpened);
+      location.href=whatsappAppUrl;
+      setTimeout(()=>{document.removeEventListener('visibilitychange',markAppOpened);if(!appOpened&&document.visibilityState==='visible')location.href=whatsappWebUrl;},1800);
+    }else{
+      location.href=whatsappAppUrl;
+      setTimeout(()=>{if(document.visibilityState==='visible')location.href=whatsappWebUrl;},1400);
+    }
   }catch(error){alert(error.message||'تعذر إرسال الطلب');submitButton.disabled=false;submitButton.textContent='تأكيد الطلب';}
 };
 document.querySelectorAll('.collection-card[data-filter]').forEach(card=>card.addEventListener('click',()=>{const target=document.querySelector('.filters [data-filter="'+card.dataset.filter+'"]');if(target){document.querySelectorAll('.filters button').forEach(x=>x.classList.remove('active'));target.classList.add('active');updateSubcategoryOptions();render()}}));
