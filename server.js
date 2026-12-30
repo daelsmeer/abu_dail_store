@@ -162,9 +162,9 @@ app.get('/share/product/:id', async (req,res,next) => {
 });
 app.get('/api/products', async (req, res, next) => {
   try {
-    const r = await pool.query("SELECT id,name,category,subcategory,price,old_price AS \\\"oldPrice\\\",sizes,description,(image <> '') AS \\\"hasImage\\\" FROM products WHERE active=TRUE ORDER BY id DESC");
+    const r = await pool.query("SELECT id,name,category,subcategory,price,old_price AS oldprice,sizes,description,(image <> '') AS hasimage FROM products WHERE active=TRUE ORDER BY id DESC");
     res.set('Cache-Control','public, max-age=30, stale-while-revalidate=120');
-    res.json(r.rows.map(p => ({...p,image:p.hasImage?'/product-image/'+p.id:''})));
+    res.json(r.rows.map(p => ({id:p.id,name:p.name,category:p.category,subcategory:p.subcategory,price:p.price,oldPrice:p.oldprice,sizes:p.sizes,description:p.description,image:p.hasimage?'/product-image/'+p.id:''})));
   } catch (e) { next(e); }
 });
 app.get('/api/admin/visitors', admin, async (req,res,next)=>{
