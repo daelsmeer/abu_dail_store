@@ -270,7 +270,7 @@ app.use(async (req,res,next)=>{
     if(!match) res.cookie('ad_visitor',visitorId,{httpOnly:true,secure:env.NODE_ENV==='production',sameSite:'lax',maxAge:30*24*60*60*1000,path:'/'});
     const ua=String(req.get('user-agent')||'').slice(0,500);
     const device=/tablet|ipad/i.test(ua)?'جهاز لوحي':/mobile|android|iphone/i.test(ua)?'هاتف':'كمبيوتر';
-    const androidModel=ua.match(/Android[^;]*;\\s*([^;)]+?)\\s+Build\\//i);
+    const androidModel=ua.match(/Android[^;]*;\s*([^;)]+?)\s+Build\//i);
     const deviceModel=androidModel?androidModel[1].replace(/\\s+/g,' ').slice(0,120):(/iPhone/i.test(ua)?'iPhone (الطراز غير معلن من المتصفح)':/iPad/i.test(ua)?'iPad (الطراز غير معلن من المتصفح)':/Macintosh/i.test(ua)?'Mac':/Windows/i.test(ua)?'كمبيوتر Windows':/Linux/i.test(ua)?'كمبيوتر Linux':'غير معروف');
     const operatingSystem=/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)?'iOS/iPadOS':/Windows NT/i.test(ua)?'Windows':/Mac OS X/i.test(ua)?'macOS':/Linux/i.test(ua)?'Linux':'غير معروف';
     const browser=ua.includes('Edg/')?'Edge':ua.includes('Firefox/')?'Firefox':ua.includes('Chrome/')?'Chrome':ua.includes('Safari/')?'Safari':'غير معروف';
