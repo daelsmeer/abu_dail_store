@@ -98,11 +98,17 @@ async function initDb() {
     visited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     device VARCHAR(40) NOT NULL DEFAULT 'غير معروف',
     browser VARCHAR(40) NOT NULL DEFAULT 'غير معروف',
-    referrer VARCHAR(300) NOT NULL DEFAULT ''
+    referrer VARCHAR(300) NOT NULL DEFAULT '',
+    ip_address VARCHAR(64) NOT NULL DEFAULT '',
+    device_model VARCHAR(120) NOT NULL DEFAULT 'غير معروف',
+    operating_system VARCHAR(60) NOT NULL DEFAULT 'غير معروف'
   );
   CREATE INDEX IF NOT EXISTS idx_visitor_events_visited_at ON visitor_events(visited_at DESC);
   CREATE INDEX IF NOT EXISTS idx_visitor_events_visitor_id ON visitor_events(visitor_id);
   `);
+  await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64) NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS device_model VARCHAR(120) NOT NULL DEFAULT 'غير معروف'");
+  await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS operating_system VARCHAR(60) NOT NULL DEFAULT 'غير معروف'");
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM products');
   if (rows[0].n === 0) {
     await pool.query(`INSERT INTO products(name,category,price,old_price,sizes,description) VALUES
@@ -124,7 +130,7 @@ app.get('/api/admin/visitors', admin, async (req,res,next)=>{
   try {
     const [totals,recent] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS visits, COUNT(DISTINCT visitor_id)::int AS unique_visitors, COUNT(*) FILTER (WHERE visited_at >= NOW() - INTERVAL '24 hours')::int AS visits_today FROM visitor_events`),
-      pool.query(`SELECT id, visitor_id, visited_at, device, browser, referrer FROM visitor_events ORDER BY visited_at DESC LIMIT 100`)
+      pool.query(`SELECT id, visitor_id, visited_at, device, device_model, operating_system, browser, referrer, ip_address FROM visitor_events ORDER BY visited_at DESC LIMIT 100`)
     ]);
     res.json({summary:totals.rows[0],visitors:recent.rows});
   } catch(e){next(e);}
@@ -252,7 +258,7 @@ app.get(/^\/google[a-z0-9_-]+\.html$/i, (req, res) => {
   });
 });
 
-// Privacy-conscious storefront analytics: random first-party ID only; no IP address or personal identity is stored.
+// Storefront analytics: IP is recorded for admin-only diagnostics; disclose this in the public privacy notice.
 app.use(async (req,res,next)=>{
   if(req.method!=='GET' || req.path!=='/' || req.path.startsWith('/api')) return next();
   try {
@@ -264,9 +270,13 @@ app.use(async (req,res,next)=>{
     if(!match) res.cookie('ad_visitor',visitorId,{httpOnly:true,secure:env.NODE_ENV==='production',sameSite:'lax',maxAge:30*24*60*60*1000,path:'/'});
     const ua=String(req.get('user-agent')||'').slice(0,500);
     const device=/tablet|ipad/i.test(ua)?'جهاز لوحي':/mobile|android|iphone/i.test(ua)?'هاتف':'كمبيوتر';
+    const androidModel=ua.match(/Android[^;]*;\\s*([^;)]+?)\\s+Build\\//i);
+    const deviceModel=androidModel?androidModel[1].replace(/\\s+/g,' ').slice(0,120):(/iPhone/i.test(ua)?'iPhone (الطراز غير معلن من المتصفح)':/iPad/i.test(ua)?'iPad (الطراز غير معلن من المتصفح)':/Macintosh/i.test(ua)?'Mac':/Windows/i.test(ua)?'كمبيوتر Windows':/Linux/i.test(ua)?'كمبيوتر Linux':'غير معروف');
+    const operatingSystem=/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)?'iOS/iPadOS':/Windows NT/i.test(ua)?'Windows':/Mac OS X/i.test(ua)?'macOS':/Linux/i.test(ua)?'Linux':'غير معروف';
     const browser=ua.includes('Edg/')?'Edge':ua.includes('Firefox/')?'Firefox':ua.includes('Chrome/')?'Chrome':ua.includes('Safari/')?'Safari':'غير معروف';
+    const ipAddress=String(req.ip||'').replace(/^::ffff:/,'').slice(0,64);
     let referrer='';try{if(req.get('referer'))referrer=new URL(req.get('referer')).hostname.slice(0,300)}catch{}
-    await pool.query('INSERT INTO visitor_events(visitor_id,device,browser,referrer) VALUES($1,$2,$3,$4)',[visitorId,device,browser,referrer]);
+    await pool.query('INSERT INTO visitor_events(visitor_id,device,browser,referrer,ip_address,device_model,operating_system) VALUES($1,$2,$3,$4,$5,$6,$7)',[visitorId,device,browser,referrer,ipAddress,deviceModel,operatingSystem]);
   } catch(err){console.error('Visitor analytics recording failed');}
   next();
 });
