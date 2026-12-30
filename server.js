@@ -61,6 +61,12 @@ const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHea
 const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false, message: { error: 'طلبات كثيرة. حاول بعد قليل.' } });
 const chatLimiter = rateLimit({ windowMs: 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'رسائل كثيرة خلال وقت قصير. حاول بعد قليل.' } });
 const admin = (req, res, next) => req.session && req.session.admin === true ? next() : res.status(401).json({ error: 'يلزم تسجيل الدخول' });
+const securityWindow = new Map();
+const temporaryBlocks = new Map();
+const securityLogCooldown = new Map();
+const suspiciousPath = /(?:\\.env(?:\\.|$)|\\.git(?:\\/|$)|wp-admin|wp-login\\.php|phpmyadmin|\\/cgi-bin\\/|\\/vendor\\/phpunit|\\/actuator\\/env|\\/\\.aws\\/|\\/config\\.php)/i;
+function recordSecurityEvent(ip,eventType,severity,pathName,details){const now=Date.now(),key=ip+':'+eventType,last=securityLogCooldown.get(key)||0;if(now-last<60000)return;securityLogCooldown.set(key,now);pool.query('INSERT INTO security_events(ip_address,event_type,severity,request_path,details) VALUES($1,$2,$3,$4,$5)',[String(ip).slice(0,64),String(eventType).slice(0,60),severity,String(pathName).slice(0,250),String(details).slice(0,300)]).catch(()=>console.error('Security event recording failed'));}
+app.use((req,res,next)=>{const ip=String(req.ip||'unknown').replace(/^::ffff:/,'').slice(0,64),now=Date.now();for(const [key,until] of temporaryBlocks)if(until<=now)temporaryBlocks.delete(key);const until=temporaryBlocks.get(ip);if(until&&until>now)return res.status(429).set('Retry-After',String(Math.ceil((until-now)/1000))).json({error:'تم إيقاف الطلبات مؤقتاً بسبب نشاط غير طبيعي.'});const pathName=String(req.originalUrl||req.path||'/').split('?')[0].slice(0,250);if(suspiciousPath.test(pathName)){temporaryBlocks.set(ip,now+600000);recordSecurityEvent(ip,'طلب لمسار حساس/فحص آلي','high',pathName,'رفض الطلب وحظر المصدر مؤقتاً لمدة 10 دقائق');return res.status(404).type('text/plain').send('Not found')}let entry=securityWindow.get(ip);if(!entry||now-entry.startedAt>60000)entry={startedAt:now,count:0};entry.count++;securityWindow.set(ip,entry);if(entry.count>120){temporaryBlocks.set(ip,now+600000);recordSecurityEvent(ip,'معدل طلبات مرتفع','high',pathName,'تجاوز 120 طلباً خلال دقيقة؛ حظر مؤقت 10 دقائق');return res.status(429).set('Retry-After','600').json({error:'طلبات كثيرة جداً. حاول بعد 10 دقائق.'})}if(entry.count===80)recordSecurityEvent(ip,'ارتفاع معدل الطلبات','medium',pathName,'80 طلباً خلال دقيقة واحدة');next()});
 const text = (v, max = 300) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max);
 const validImageData = value => { if (typeof value !== 'string') return false; const match = value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i); if (!match || value.length > 2800000) return false; const b = Buffer.from(match[2], 'base64'); if (!b.length || b.length > 2 * 1024 * 1024) return false; if (match[1].toLowerCase() === 'png') return b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])); if (match[1].toLowerCase() === 'jpeg') return b[0] === 0xff && b[1] === 0xd8 && b[b.length-2] === 0xff && b[b.length-1] === 0xd9; return b.toString('ascii',0,4) === 'RIFF' && b.toString('ascii',8,12) === 'WEBP'; };
 const int = v => Number.isSafeInteger(Number(v)) ? Number(v) : NaN;
@@ -92,6 +98,8 @@ async function initDb() {
     id BIGSERIAL PRIMARY KEY, message VARCHAR(1200) NOT NULL, phone VARCHAR(30), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );`);
   await pool.query("ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory VARCHAR(40) NOT NULL DEFAULT ''");
+  await pool.query('CREATE TABLE IF NOT EXISTS security_events (id BIGSERIAL PRIMARY KEY,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),ip_address VARCHAR(64) NOT NULL DEFAULT \'\',event_type VARCHAR(60) NOT NULL,severity VARCHAR(12) NOT NULL DEFAULT \'low\',request_path VARCHAR(250) NOT NULL DEFAULT \'\',details VARCHAR(300) NOT NULL DEFAULT \'\')');
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_security_events_created_at ON security_events(created_at DESC)');
   await pool.query(`CREATE TABLE IF NOT EXISTS visitor_events (
     id BIGSERIAL PRIMARY KEY,
     visitor_id UUID NOT NULL,
@@ -136,6 +144,7 @@ app.get('/api/admin/visitors', admin, async (req,res,next)=>{
   } catch(e){next(e);}
 });
 app.get('/api/admin/me', admin, (req, res) => res.json({ authenticated: true }));
+app.get('/api/admin/security',admin,async(req,res,next)=>{try{const [totals,recent]=await Promise.all([pool.query("SELECT COUNT(*) FILTER (WHERE created_at>=NOW()-INTERVAL '24 hours')::int AS events_24h,COUNT(*) FILTER (WHERE severity='high' AND created_at>=NOW()-INTERVAL '24 hours')::int AS high_24h,COUNT(*) FILTER (WHERE severity='medium' AND created_at>=NOW()-INTERVAL '24 hours')::int AS medium_24h FROM security_events"),pool.query('SELECT id,created_at,ip_address,event_type,severity,request_path,details FROM security_events ORDER BY created_at DESC LIMIT 100')]);const now=Date.now(),blocks=[...temporaryBlocks.entries()].filter(([,until])=>until>now).map(([ip,until])=>({ip_address:ip,expires_at:new Date(until).toISOString()}));res.json({summary:totals.rows[0],events:recent.rows,temporary_blocks:blocks})}catch(e){next(e)}});
 app.post('/api/login', loginLimiter, async (req, res, next) => {
   try {
     const password = typeof req.body.password === 'string' ? req.body.password : '';
