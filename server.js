@@ -8,6 +8,7 @@ const PgSession = require('connect-pg-simple')(session);
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const path = require('path');
+const crypto = require('crypto');
 
 // Read and normalize supported Render environment variables once at startup.
 const env = {
@@ -91,6 +92,17 @@ async function initDb() {
     id BIGSERIAL PRIMARY KEY, message VARCHAR(1200) NOT NULL, phone VARCHAR(30), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );`);
   await pool.query("ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory VARCHAR(40) NOT NULL DEFAULT ''");
+  await pool.query(`CREATE TABLE IF NOT EXISTS visitor_events (
+    id BIGSERIAL PRIMARY KEY,
+    visitor_id UUID NOT NULL,
+    visited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    device VARCHAR(40) NOT NULL DEFAULT 'غير معروف',
+    browser VARCHAR(40) NOT NULL DEFAULT 'غير معروف',
+    referrer VARCHAR(300) NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_visitor_events_visited_at ON visitor_events(visited_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_visitor_events_visitor_id ON visitor_events(visitor_id);
+  `);
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM products');
   if (rows[0].n === 0) {
     await pool.query(`INSERT INTO products(name,category,price,old_price,sizes,description) VALUES
@@ -107,6 +119,15 @@ app.get('/health', async (req, res) => {
 app.get('/api/products', async (req, res, next) => {
   try { const r = await pool.query('SELECT id,name,category,subcategory,price,old_price AS "oldPrice",sizes,description,image FROM products WHERE active=TRUE ORDER BY id DESC'); res.json(r.rows); }
   catch (e) { next(e); }
+});
+app.get('/api/admin/visitors', admin, async (req,res,next)=>{
+  try {
+    const [totals,recent] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS visits, COUNT(DISTINCT visitor_id)::int AS unique_visitors, COUNT(*) FILTER (WHERE visited_at >= NOW() - INTERVAL '24 hours')::int AS visits_today FROM visitor_events`),
+      pool.query(`SELECT id, visitor_id, visited_at, device, browser, referrer FROM visitor_events ORDER BY visited_at DESC LIMIT 100`)
+    ]);
+    res.json({summary:totals.rows[0],visitors:recent.rows});
+  } catch(e){next(e);}
 });
 app.get('/api/admin/me', admin, (req, res) => res.json({ authenticated: true }));
 app.post('/api/login', loginLimiter, async (req, res, next) => {
@@ -229,6 +250,23 @@ app.get(/^\/google[a-z0-9_-]+\.html$/i, (req, res) => {
   res.sendFile(path.join(__dirname, 'public', filename), err => {
     if (err && !res.headersSent) res.status(404).type('text/plain').send('Verification file not found');
   });
+});
+
+// Privacy-conscious storefront analytics: random first-party ID only; no IP address or personal identity is stored.
+app.use(async (req,res,next)=>{
+  if(req.method!=='GET' || req.path!=='/' || req.path.startsWith('/api')) return next();
+  try {
+    const cookieHeader=req.headers.cookie||'';
+    const match=cookieHeader.match(/(?:^|;\\s*)ad_visitor=([0-9a-f-]{36})(?:;|$)/i);
+    const visitorId=match?match[1]:crypto.randomUUID();
+    if(!match) res.cookie('ad_visitor',visitorId,{httpOnly:true,secure:env.NODE_ENV==='production',sameSite:'lax',maxAge:30*24*60*60*1000,path:'/'});
+    const ua=String(req.get('user-agent')||'').slice(0,500);
+    const device=/tablet|ipad/i.test(ua)?'جهاز لوحي':/mobile|android|iphone/i.test(ua)?'هاتف':'كمبيوتر';
+    const browser=/Edg\\//i.test(ua)?'Edge':/Firefox\\//i.test(ua)?'Firefox':/Chrome\\//i.test(ua)?'Chrome':/Safari\\//i.test(ua)?'Safari':'غير معروف';
+    let referrer='';try{if(req.get('referer'))referrer=new URL(req.get('referer')).hostname.slice(0,300)}catch{}
+    await pool.query('INSERT INTO visitor_events(visitor_id,device,browser,referrer) VALUES($1,$2,$3,$4)',[visitorId,device,browser,referrer]);
+  } catch(err){console.error('Visitor analytics recording failed');}
+  next();
 });
 
 app.use(express.static(path.join(__dirname, 'public'), {
