@@ -257,12 +257,14 @@ app.use(async (req,res,next)=>{
   if(req.method!=='GET' || req.path!=='/' || req.path.startsWith('/api')) return next();
   try {
     const cookieHeader=req.headers.cookie||'';
-    const match=cookieHeader.match(/(?:^|;\\s*)ad_visitor=([0-9a-f-]{36})(?:;|$)/i);
-    const visitorId=match?match[1]:crypto.randomUUID();
+    const cookie=cookieHeader.split(';').map(part=>part.trim()).find(part=>part.startsWith('ad_visitor='));
+    const rawVisitorId=cookie?cookie.slice('ad_visitor='.length):'';
+    const match=/^[0-9a-f-]{36}$/i.test(rawVisitorId);
+    const visitorId=match?rawVisitorId:crypto.randomUUID();
     if(!match) res.cookie('ad_visitor',visitorId,{httpOnly:true,secure:env.NODE_ENV==='production',sameSite:'lax',maxAge:30*24*60*60*1000,path:'/'});
     const ua=String(req.get('user-agent')||'').slice(0,500);
     const device=/tablet|ipad/i.test(ua)?'جهاز لوحي':/mobile|android|iphone/i.test(ua)?'هاتف':'كمبيوتر';
-    const browser=/Edg\\//i.test(ua)?'Edge':/Firefox\\//i.test(ua)?'Firefox':/Chrome\\//i.test(ua)?'Chrome':/Safari\\//i.test(ua)?'Safari':'غير معروف';
+    const browser=ua.includes('Edg/')?'Edge':ua.includes('Firefox/')?'Firefox':ua.includes('Chrome/')?'Chrome':ua.includes('Safari/')?'Safari':'غير معروف';
     let referrer='';try{if(req.get('referer'))referrer=new URL(req.get('referer')).hostname.slice(0,300)}catch{}
     await pool.query('INSERT INTO visitor_events(visitor_id,device,browser,referrer) VALUES($1,$2,$3,$4)',[visitorId,device,browser,referrer]);
   } catch(err){console.error('Visitor analytics recording failed');}
