@@ -91,13 +91,17 @@ async function initDb() {
   );
   CREATE TABLE IF NOT EXISTS orders (
     id BIGSERIAL PRIMARY KEY, customer VARCHAR(100) NOT NULL, phone VARCHAR(30) NOT NULL, address VARCHAR(300) NOT NULL,
-    payment VARCHAR(20) NOT NULL CHECK(payment IN ('cod','jeeb','alkuraimi')), items JSONB NOT NULL,
+    payment VARCHAR(20) NOT NULL CHECK(payment IN ('cod','jeeb','alkuraimi','floosak','other')), items JSONB NOT NULL,
     total BIGINT NOT NULL CHECK(total >= 0), status VARCHAR(20) NOT NULL DEFAULT 'new', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE TABLE IF NOT EXISTS customer_messages (
     id BIGSERIAL PRIMARY KEY, message VARCHAR(1200) NOT NULL, phone VARCHAR(30), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );`);
   await pool.query("ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory VARCHAR(40) NOT NULL DEFAULT ''");
+  const paymentChecks = await pool.query(`SELECT conname FROM pg_constraint WHERE conrelid='orders'::regclass AND contype='c' AND pg_get_constraintdef(oid) ILIKE '%payment%'`);
+  for (const row of paymentChecks.rows) await pool.query('ALTER TABLE orders DROP CONSTRAINT '+ '"' + row.conname.replace(/"/g,'""') + '"');
+  await pool.query("ALTER TABLE orders ADD CONSTRAINT orders_payment_supported CHECK(payment IN ('cod','jeeb','alkuraimi','floosak','other'))");
+
   await pool.query(`CREATE TABLE IF NOT EXISTS security_events (id BIGSERIAL PRIMARY KEY,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),ip_address VARCHAR(64) NOT NULL DEFAULT '',event_type VARCHAR(60) NOT NULL,severity VARCHAR(12) NOT NULL DEFAULT 'low',request_path VARCHAR(250) NOT NULL DEFAULT '',details VARCHAR(300) NOT NULL DEFAULT '')`);
   await pool.query('CREATE INDEX IF NOT EXISTS idx_security_events_created_at ON security_events(created_at DESC)');
   await pool.query(`CREATE TABLE IF NOT EXISTS visitor_events (
@@ -129,6 +133,32 @@ async function initDb() {
 app.get('/health', async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true }); }
   catch { res.status(503).json({ ok: false }); }
+});
+
+function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
+app.get('/product-image/:id', async (req,res,next) => {
+  try {
+    const id=int(req.params.id); if(!Number.isSafeInteger(id)||id<1)return res.sendStatus(404);
+    const result=await pool.query('SELECT image FROM products WHERE id=$1 AND active=TRUE',[id]);
+    const image=result.rows[0]?.image; if(!image)return res.sendStatus(404);
+    if(/^https:\/\//i.test(image)) return res.redirect(302,image);
+    const match=image.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i);
+    if(!match)return res.sendStatus(404);
+    const bytes=Buffer.from(match[2],'base64');
+    res.set('Content-Type','image/'+match[1].toLowerCase()).set('Cache-Control','public, max-age=3600, s-maxage=3600').send(bytes);
+  } catch(e){next(e);}
+});
+app.get('/share/product/:id', async (req,res,next) => {
+  try {
+    const id=int(req.params.id); if(!Number.isSafeInteger(id)||id<1)return res.sendStatus(404);
+    const result=await pool.query('SELECT id,name,price,description,image FROM products WHERE id=$1 AND active=TRUE',[id]);
+    const p=result.rows[0]; if(!p)return res.sendStatus(404);
+    const title=escapeHtml(p.name+' | متجر أبو دائل');
+    const description=escapeHtml((p.description||'منتج متوفر لدى متجر أبو دائل')+' — السعر: '+Number(p.price).toLocaleString('en-US')+' ريال يمني');
+    const pageUrl='https://abu-dail-store.onrender.com/share/product/'+p.id;
+    const imageUrl=p.image?'https://abu-dail-store.onrender.com/product-image/'+p.id:'https://abu-dail-store.onrender.com/abu-dael-logo.png';
+    res.set('Cache-Control','public, max-age=300').type('html').send('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><meta name="description" content="'+description+'"><meta property="og:type" content="product"><meta property="og:site_name" content="متجر أبو دائل"><meta property="og:title" content="'+title+'"><meta property="og:description" content="'+description+'"><meta property="og:url" content="'+pageUrl+'"><meta property="og:image" content="'+imageUrl+'"><meta property="og:image:secure_url" content="'+imageUrl+'"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="'+title+'"><meta name="twitter:description" content="'+description+'"><meta name="twitter:image" content="'+imageUrl+'"></head><body><h1>'+title+'</h1><p>'+description+'</p><p><a href="/">زيارة متجر أبو دائل</a></p></body></html>');
+  } catch(e){next(e);}
 });
 app.get('/api/products', async (req, res, next) => {
   try { const r = await pool.query('SELECT id,name,category,subcategory,price,old_price AS "oldPrice",sizes,description,image FROM products WHERE active=TRUE ORDER BY id DESC'); res.json(r.rows); }
@@ -214,7 +244,7 @@ app.patch('/api/admin/orders/:id', admin, async(req,res,next)=>{
 app.post('/api/orders', orderLimiter, async(req,res,next)=>{
   try {
     const b=req.body, customer=text(b.customer,100), phone=text(b.phone,30), address=text(b.address,300), payment=text(b.payment,20), raw=Array.isArray(b.items)?b.items.slice(0,25):[];
-    if(!customer||!/^[-+()\d\s]{7,30}$/.test(phone)||!address||!raw.length||!['cod','jeeb','alkuraimi'].includes(payment))return res.status(400).json({error:'يرجى إكمال بيانات الطلب بشكل صحيح'});
+    if(!customer||!/^[-+()\d\s]{7,30}$/.test(phone)||!address||!raw.length||!['cod','jeeb','alkuraimi','floosak','other'].includes(payment))return res.status(400).json({error:'يرجى إكمال بيانات الطلب بشكل صحيح'});
     const ids=[...new Set(raw.map(x=>int(x.id)).filter(x=>Number.isSafeInteger(x)&&x>0))];
     if(!ids.length)return res.status(400).json({error:'السلة غير صالحة'});
     const result=await pool.query('SELECT id,name,category,subcategory,price FROM products WHERE active=TRUE AND id=ANY($1::bigint[])',[ids]);
