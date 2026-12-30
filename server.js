@@ -161,8 +161,11 @@ app.get('/share/product/:id', async (req,res,next) => {
   } catch(e){next(e);}
 });
 app.get('/api/products', async (req, res, next) => {
-  try { const r = await pool.query('SELECT id,name,category,subcategory,price,old_price AS "oldPrice",sizes,description,image FROM products WHERE active=TRUE ORDER BY id DESC'); res.json(r.rows); }
-  catch (e) { next(e); }
+  try {
+    const r = await pool.query("SELECT id,name,category,subcategory,price,old_price AS \\\"oldPrice\\\",sizes,description,(image <> '') AS \\\"hasImage\\\" FROM products WHERE active=TRUE ORDER BY id DESC");
+    res.set('Cache-Control','public, max-age=30, stale-while-revalidate=120');
+    res.json(r.rows.map(p => ({...p,image:p.hasImage?'/product-image/'+p.id:''})));
+  } catch (e) { next(e); }
 });
 app.get('/api/admin/visitors', admin, async (req,res,next)=>{
   try {
@@ -335,7 +338,7 @@ app.use(async (req,res,next)=>{
     const browser=ua.includes('Edg/')?'Edge':ua.includes('Firefox/')?'Firefox':ua.includes('Chrome/')?'Chrome':ua.includes('Safari/')?'Safari':'غير معروف';
     const ipAddress=String(req.ip||'').replace(/^::ffff:/,'').slice(0,64);
     let referrer='';try{if(req.get('referer'))referrer=new URL(req.get('referer')).hostname.slice(0,300)}catch{}
-    await pool.query('INSERT INTO visitor_events(visitor_id,device,browser,referrer,ip_address,device_model,operating_system) VALUES($1,$2,$3,$4,$5,$6,$7)',[visitorId,device,browser,referrer,ipAddress,deviceModel,operatingSystem]);
+    pool.query('INSERT INTO visitor_events(visitor_id,device,browser,referrer,ip_address,device_model,operating_system) VALUES($1,$2,$3,$4,$5,$6,$7)',[visitorId,device,browser,referrer,ipAddress,deviceModel,operatingSystem]).catch(()=>console.error('Visitor analytics recording failed'));
   } catch(err){console.error('Visitor analytics recording failed');}
   next();
 });
@@ -350,8 +353,9 @@ app.use(express.static(path.join(__dirname, 'public'), {
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
     } else {
-      // Revalidate assets quickly; versioned URLs in index.html force new deploy assets.
-      res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+      // Long-cache versioned assets; HTML points to a new URL whenever the asset changes.
+      if (String(res.req?.url || '').includes('?v=')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      else res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
     }
   }
 }));
