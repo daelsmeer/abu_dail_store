@@ -150,7 +150,7 @@ app.post('/api/login', loginLimiter, async (req, res, next) => {
     const password = typeof req.body.password === 'string' ? req.body.password : '';
     const passwordHash = await adminPasswordHashPromise;
     const ok = password.length <= 256 && await bcrypt.compare(password, passwordHash);
-    if (!ok) return res.status(401).json({ error: 'بيانات الدخول غير صحيحة' });
+    if (!ok) { recordSecurityEvent(String(req.ip||'unknown').replace(/^::ffff:/,''),'فشل تسجيل دخول لوحة الإدارة','high','/api/login','كلمة مرور غير صحيحة'); return res.status(401).json({ error: 'بيانات الدخول غير صحيحة' }); }
     req.session.regenerate(err => {
       if (err) return next(err);
       req.session.admin = true;
