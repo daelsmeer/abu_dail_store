@@ -81,12 +81,29 @@ const walletDetails={jeeb:{title:'الدفع عبر محفظة جيب',number:'9
 function updatePaymentInfo(){const info=walletDetails[paymentSelect.value];if(!walletInfo)return;walletInfo.hidden=!info;if(info){walletTitle.textContent=info.title;walletDescription.textContent='حوّل قيمة الطلب إلى رقم المحفظة:';walletNumber.textContent=info.number;}}
 paymentSelect.addEventListener('change',updatePaymentInfo);updatePaymentInfo();
 copyWallet?.addEventListener('click',async()=>{const number=walletNumber.textContent;try{await navigator.clipboard.writeText(number);copyWallet.textContent='تم النسخ';setTimeout(()=>copyWallet.textContent='نسخ الرقم',1600)}catch{alert('رقم المحفظة: '+number)}});
+let deliveryLocation=null;
+const locationButton=$('#getDeliveryLocation'),locationStatus=$('#deliveryLocationStatus'),mapPreview=$('#deliveryMapPreview');
+function locateDelivery(){return new Promise((resolve,reject)=>{
+ if(!navigator.geolocation){reject(new Error('المتصفح لا يدعم تحديد الموقع. اكتب عنوان التوصيل بالتفصيل.'));return}
+ locationStatus.textContent='جارٍ تحديد موقعك... يرجى السماح بالوصول إلى الموقع.';
+ navigator.geolocation.getCurrentPosition(pos=>{
+  deliveryLocation={latitude:Number(pos.coords.latitude.toFixed(7)),longitude:Number(pos.coords.longitude.toFixed(7)),accuracy:Math.round(pos.coords.accuracy)};
+  mapPreview.href='https://www.google.com/maps?q='+deliveryLocation.latitude+','+deliveryLocation.longitude;mapPreview.hidden=false;
+  locationStatus.textContent='تم تحديد موقعك بنجاح (دقة GPS التقريبية: '+deliveryLocation.accuracy+' متر).';resolve(deliveryLocation);
+ },err=>{
+  const msg=err.code===1?'لم تسمح بالوصول إلى الموقع. يمكنك تفعيل إذن الموقع أو كتابة عنوانك بالتفصيل.':err.code===3?'انتهت مهلة تحديد الموقع. حاول مرة أخرى أو اكتب عنوانك بالتفصيل.':'تعذر تحديد الموقع حالياً. حاول مرة أخرى أو اكتب عنوانك بالتفصيل.';
+  locationStatus.textContent=msg;reject(new Error(msg));
+ },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+})}
+locationButton?.addEventListener('click',async()=>{locationButton.disabled=true;try{await locateDelivery()}catch(e){}finally{locationButton.disabled=false}});
 $('#checkout').onsubmit=async e=>{
   e.preventDefault();if(!cart.length)return alert('السلة فارغة');
   const submitButton=e.target.querySelector('button[type="submit"]');
   if(submitButton.disabled)return;
   submitButton.disabled=true;submitButton.textContent='جارٍ حفظ الطلب...';
-  const f=new FormData(e.target),body={customer:f.get('customer'),phone:f.get('phone'),address:f.get('address'),payment:f.get('payment'),items:cart.map(x=>({id:x.id,quantity:x.quantity}))};
+  const f=new FormData(e.target);
+  if(!deliveryLocation){try{await locateDelivery()}catch(err){const proceed=confirm(err.message+'\\n\\nهل تريد متابعة الطلب باستخدام العنوان المكتوب يدوياً دون إحداثيات الخريطة؟');if(!proceed){submitButton.disabled=false;submitButton.textContent='تأكيد الطلب';return}}}
+  const body={customer:f.get('customer'),phone:f.get('phone'),address:f.get('address'),payment:f.get('payment'),delivery_location:deliveryLocation,items:cart.map(x=>({id:x.id,quantity:x.quantity}))};
   try{
     const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data=await r.json();if(!r.ok)throw new Error(data.error||'تعذر إرسال الطلب');
@@ -94,8 +111,8 @@ $('#checkout').onsubmit=async e=>{
     const subcategoryNames={"shoes-girls":"أحذية بناتي","shoes-boys":"أحذية ولادي","shoes-youth":"أحذية شبابي","shoes-men-sandals":"صنادل رجالي","shoes-men-boots":"جزمات رجالي","shoes-men-booties":"بواتي رجالي","shoes-men":"أحذية رجالي","shoes-women-boots":"جزمات نسائي","shoes-women-sandals":"صنادل نسائي","shoes-women-booties":"بواتي نسائي","shoes-women":"أحذية نسائي","mens-pants":"بناطيل رجالي","mens-shirts":"قمصان رجالي","mens-undershirts":"فنائل رجالي","mens-maawiz":"معاوز رجالي","mens-shawls":"شيلان رجالي","mens-other":"ملابس رجالية أخرى","kids-pants":"بناطيل أولادي","kids-shirts":"قمصان أولادي","kids-undershirts":"فنائل أولادي","kids-maawiz":"معاوز أولادي","kids-shawls":"شيلان أولادي","kids-other":"ملابس أولادي أخرى"};
     const itemLines=cart.map((item,index)=>{const category=subcategoryNames[item.subcategory]||categoryNames[item.category]||'غير محدد';const subtotal=Number(item.price)*Number(item.quantity);const productUrl='https://abu-dail-store.onrender.com/share/product/'+encodeURIComponent(item.id);return (index+1)+'. '+item.name+'\n   التصنيف: '+category+'\n   الكمية: '+item.quantity+'\n   سعر القطعة: '+money(item.price)+'\n   الإجمالي: '+money(subtotal)+'\n   صورة وتفاصيل المنتج: '+productUrl}).join('\n\n');
     const paymentNames={cod:'الدفع عند الاستلام',jeeb:'محفظة جيب',alkuraimi:'محفظة الكريمي',floosak:'محفظة فلوسك',other:'محفظة أخرى (التحويل إلى 772008486)'};
-    const message='🛍️ طلب جديد من متجر أبو دائل\n'+'━━━━━━━━━━━━━━\n'+'رقم الطلب: #'+data.id+'\n\n'+'👤 بيانات العميل\n'+'الاسم: '+body.customer+'\n'+'الهاتف: '+body.phone+'\n'+'العنوان: '+body.address+'\n'+'طريقة الدفع: '+(paymentNames[body.payment]||body.payment)+'\n\n'+'📦 تفاصيل المنتجات\n'+itemLines+'\n\n'+'💰 إجمالي الطلب: '+money(data.total)+'\n'+'━━━━━━━━━━━━━━\nيرجى تأكيد استلام الطلب.';
-    cart=[];drawCart();
+    const message='🛍️ طلب جديد من متجر أبو دائل\n'+'━━━━━━━━━━━━━━\n'+'رقم الطلب: #'+data.id+'\n\n'+'👤 بيانات العميل\n'+'الاسم: '+body.customer+'\n'+'الهاتف: '+body.phone+'\n'+'العنوان: '+body.address+'\n'+'موقع التوصيل: '+(deliveryLocation?'https://www.google.com/maps?q='+deliveryLocation.latitude+','+deliveryLocation.longitude+' (دقة تقريبية '+deliveryLocation.accuracy+' متر)':'لم يرسل العميل إحداثيات GPS؛ يرجى الاعتماد على العنوان المكتوب')+'\n'+'طريقة الدفع: '+(paymentNames[body.payment]||body.payment)+'\n\n'+'📦 تفاصيل المنتجات\n'+itemLines+'\n\n'+'💰 إجمالي الطلب: '+money(data.total)+'\n'+'━━━━━━━━━━━━━━\nيرجى تأكيد استلام الطلب.';
+    cart=[];drawCart();deliveryLocation=null;mapPreview.hidden=true;locationStatus.textContent='لم يتم تحديد الموقع بعد.';
     submitButton.disabled=true;submitButton.textContent='تم تسجيل الطلب — جارٍ فتح واتساب...';
     const encodedMessage=encodeURIComponent(message);
     const whatsappAppUrl='whatsapp://send?phone=967772008486&text='+encodedMessage;
