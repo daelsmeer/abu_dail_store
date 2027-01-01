@@ -1,3 +1,5 @@
+// Anonymous storefront analytics: page views and campaign source only.
+(()=>{try{const key='ad_analytics_session';let sid=sessionStorage.getItem(key);if(!sid){sid=crypto.randomUUID();sessionStorage.setItem(key,sid)}const u=new URL(location.href);const payload={session_id:sid,page_path:location.pathname,utm_source:u.searchParams.get('utm_source')||'',utm_medium:u.searchParams.get('utm_medium')||'',utm_campaign:u.searchParams.get('utm_campaign')||''};fetch('/api/analytics/pageview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),keepalive:true,credentials:'same-origin'}).catch(()=>{});}catch{} })();
 // Start the customer assistant independently from the rest of the storefront script.
 (function initCustomerChat(){
   const initialize = () => {
