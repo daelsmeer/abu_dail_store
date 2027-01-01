@@ -84,25 +84,30 @@ copyWallet?.addEventListener('click',async()=>{const number=walletNumber.textCon
 let deliveryLocation=null;
 const locationButton=$('#getDeliveryLocation'),locationStatus=$('#deliveryLocationStatus'),mapPreview=$('#deliveryMapPreview');
 function locateDelivery(){return new Promise((resolve,reject)=>{
- if(!navigator.geolocation){reject(new Error('المتصفح لا يدعم تحديد الموقع. اكتب عنوان التوصيل بالتفصيل.'));return}
- locationStatus.textContent='جارٍ تحديد موقعك... يرجى السماح بالوصول إلى الموقع.';
+ if(!navigator.geolocation){reject(new Error('هذا المتصفح لا يدعم تحديد الموقع.'));return}
+ if(!window.isSecureContext){reject(new Error('يلزم فتح المتجر عبر اتصال HTTPS لتحديد الموقع.'));return}
+ locationStatus.textContent='جارٍ تحديد موقعك... وافق على إذن الموقع إذا ظهر.';
  navigator.geolocation.getCurrentPosition(pos=>{
   deliveryLocation={latitude:Number(pos.coords.latitude.toFixed(7)),longitude:Number(pos.coords.longitude.toFixed(7)),accuracy:Math.round(pos.coords.accuracy)};
   mapPreview.href='https://www.google.com/maps?q='+deliveryLocation.latitude+','+deliveryLocation.longitude;mapPreview.hidden=false;
-  locationStatus.textContent='تم تحديد موقعك بنجاح (دقة GPS التقريبية: '+deliveryLocation.accuracy+' متر).';resolve(deliveryLocation);
+  locationStatus.textContent='تم تحديد موقعك (الدقة التقريبية: '+deliveryLocation.accuracy+' متر).';resolve(deliveryLocation);
  },err=>{
-  const msg=err.code===1?'لم تسمح بالوصول إلى الموقع. يمكنك تفعيل إذن الموقع أو كتابة عنوانك بالتفصيل.':err.code===3?'انتهت مهلة تحديد الموقع. حاول مرة أخرى أو اكتب عنوانك بالتفصيل.':'تعذر تحديد الموقع حالياً. حاول مرة أخرى أو اكتب عنوانك بالتفصيل.';
+  const msg=err.code===1?'إذن الموقع مرفوض. فعّل صلاحية الموقع للمتصفح من إعدادات الهاتف ثم حاول مجدداً.':err.code===2?'إشارة الموقع غير متاحة. فعّل GPS وخدمات الموقع وحاول قرب نافذة.':err.code===3?'استغرق تحديد الموقع وقتاً طويلاً. حاول مرة أخرى؛ ويمكنك إكمال الطلب بالعنوان المكتوب.':'تعذر تحديد الموقع. تحقق من إعدادات GPS وصلاحية المتصفح.';
   locationStatus.textContent=msg;reject(new Error(msg));
- },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+ },{enableHighAccuracy:false,timeout:8000,maximumAge:60000});
 })}
-locationButton?.addEventListener('click',async()=>{locationButton.disabled=true;try{await locateDelivery()}catch(e){}finally{locationButton.disabled=false}});
+locationButton?.addEventListener('click',async()=>{
+ if(locationButton.disabled)return;
+ locationButton.disabled=true;locationButton.textContent='جارٍ تحديد الموقع...';
+ try{await locateDelivery()}catch(e){}
+ finally{locationButton.disabled=false;locationButton.textContent=deliveryLocation?'تم تحديد الموقع ✓':'تحديد موقعي الآن'}
+});
 $('#checkout').onsubmit=async e=>{
   e.preventDefault();if(!cart.length)return alert('السلة فارغة');
   const submitButton=e.target.querySelector('button[type="submit"]');
   if(submitButton.disabled)return;
   submitButton.disabled=true;submitButton.textContent='جارٍ حفظ الطلب...';
   const f=new FormData(e.target);
-  if(!deliveryLocation){try{await locateDelivery()}catch(err){const proceed=confirm(err.message+'\\n\\nهل تريد متابعة الطلب باستخدام العنوان المكتوب يدوياً دون إحداثيات الخريطة؟');if(!proceed){submitButton.disabled=false;submitButton.textContent='تأكيد الطلب';return}}}
   const body={customer:f.get('customer'),phone:f.get('phone'),address:f.get('address'),payment:f.get('payment'),delivery_location:deliveryLocation,items:cart.map(x=>({id:x.id,quantity:x.quantity}))};
   try{
     const r=await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
