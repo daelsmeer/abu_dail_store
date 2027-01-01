@@ -121,6 +121,14 @@ async function initDb() {
   await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64) NOT NULL DEFAULT ''");
   await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS device_model VARCHAR(120) NOT NULL DEFAULT 'غير معروف'");
   await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS operating_system VARCHAR(60) NOT NULL DEFAULT 'غير معروف'");
+  await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS session_id UUID");
+  await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS page_path VARCHAR(250) NOT NULL DEFAULT '/'");
+  await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS campaign_source VARCHAR(120) NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS campaign_medium VARCHAR(120) NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE visitor_events ADD COLUMN IF NOT EXISTS campaign_name VARCHAR(120) NOT NULL DEFAULT ''");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_visitor_events_page_path ON visitor_events(page_path)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_visitor_events_session_id ON visitor_events(session_id)");
+  await pool.query("UPDATE visitor_events SET ip_address='' WHERE ip_address<>''");
   const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM products');
   if (rows[0].n === 0) {
     await pool.query(`INSERT INTO products(name,category,price,old_price,sizes,description) VALUES
@@ -167,13 +175,40 @@ app.get('/api/products', async (req, res, next) => {
     res.json(r.rows.map(p => ({id:p.id,name:p.name,category:p.category,subcategory:p.subcategory,price:p.price,oldPrice:p.oldprice,sizes:p.sizes,description:p.description,image:p.hasimage?'/product-image/'+p.id:''})));
   } catch (e) { next(e); }
 });
+const analyticsLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false });
+app.post('/api/analytics/pageview', analyticsLimiter, async (req,res,next)=>{
+  try {
+    const rawPath=String(req.body?.page_path||'/').split('?')[0].slice(0,250);
+    const pagePath=rawPath.startsWith('/')&&!rawPath.startsWith('//')?rawPath:'/';
+    const suppliedSession=String(req.body?.session_id||'');
+    const sessionId=/^[0-9a-f-]{36}$/i.test(suppliedSession)?suppliedSession:crypto.randomUUID();
+    const rawCookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('ad_visitor='));
+    const existing=rawCookie?rawCookie.slice('ad_visitor='.length):'';
+    const visitorId=/^[0-9a-f-]{36}$/i.test(existing)?existing:crypto.randomUUID();
+    if(visitorId!==existing)res.cookie('ad_visitor',visitorId,{httpOnly:true,secure:env.NODE_ENV==='production',sameSite:'lax',maxAge:30*24*60*60*1000,path:'/'});
+    const ua=String(req.get('user-agent')||'').slice(0,500);
+    const device=/tablet|ipad/i.test(ua)?'جهاز لوحي':/mobile|android|iphone/i.test(ua)?'هاتف':'كمبيوتر';
+    const model=ua.match(/Android[^;]*;\s*([^;)]+?)\s+Build\//i);
+    const deviceModel=model?model[1].replace(/\s+/g,' ').slice(0,120):(/iPhone/i.test(ua)?'iPhone':/iPad/i.test(ua)?'iPad':/Macintosh/i.test(ua)?'Mac':/Windows/i.test(ua)?'كمبيوتر Windows':/Linux/i.test(ua)?'كمبيوتر Linux':'غير معروف');
+    const os=/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)?'iOS/iPadOS':/Windows NT/i.test(ua)?'Windows':/Mac OS X/i.test(ua)?'macOS':/Linux/i.test(ua)?'Linux':'غير معروف';
+    const browser=/Edg\//i.test(ua)?'Edge':/Firefox\//i.test(ua)?'Firefox':/Chrome\//i.test(ua)?'Chrome':/Safari\//i.test(ua)?'Safari':'غير معروف';
+    let referrer='';try{if(req.get('referer'))referrer=new URL(req.get('referer')).hostname.slice(0,120)}catch{}
+    const safe=v=>String(v||'').replace(/[\u0000-\u001f]/g,'').slice(0,120);
+    await pool.query('INSERT INTO visitor_events(visitor_id,session_id,device,browser,referrer,device_model,operating_system,page_path,campaign_source,campaign_medium,campaign_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[visitorId,sessionId,device,browser,referrer,deviceModel,os,pagePath,safe(req.body?.utm_source),safe(req.body?.utm_medium),safe(req.body?.utm_campaign)]);
+    res.status(204).end();
+  } catch(e){next(e);}
+});
 app.get('/api/admin/visitors', admin, async (req,res,next)=>{
   try {
-    const [totals,recent] = await Promise.all([
-      pool.query(`SELECT COUNT(*)::int AS visits, COUNT(DISTINCT visitor_id)::int AS unique_visitors, COUNT(*) FILTER (WHERE visited_at >= NOW() - INTERVAL '24 hours')::int AS visits_today FROM visitor_events`),
-      pool.query(`SELECT id, visitor_id, visited_at, device, device_model, operating_system, browser, referrer, ip_address FROM visitor_events ORDER BY visited_at DESC LIMIT 100`)
+    const [totals,recent,pages,sources,devices,daily]=await Promise.all([
+      pool.query("SELECT COUNT(*)::int AS page_views,COUNT(DISTINCT visitor_id)::int AS unique_visitors,COUNT(DISTINCT session_id)::int AS sessions,COUNT(*) FILTER(WHERE visited_at>=NOW()-INTERVAL '24 hours')::int AS last_24h,COUNT(*) FILTER(WHERE visited_at>=NOW()-INTERVAL '7 days')::int AS last_7d,COUNT(*) FILTER(WHERE visited_at>=NOW()-INTERVAL '30 days')::int AS last_30d FROM visitor_events"),
+      pool.query("SELECT id,visitor_id,session_id,visited_at,device,device_model,operating_system,browser,referrer,page_path,campaign_source,campaign_medium,campaign_name FROM visitor_events ORDER BY visited_at DESC LIMIT 100"),
+      pool.query("SELECT page_path,COUNT(*)::int AS views,COUNT(DISTINCT visitor_id)::int AS visitors FROM visitor_events WHERE visited_at>=NOW()-INTERVAL '30 days' GROUP BY page_path ORDER BY views DESC LIMIT 12"),
+      pool.query("SELECT COALESCE(NULLIF(campaign_source,''),NULLIF(referrer,''),'دخول مباشر / غير محدد') AS source,COUNT(*)::int AS views,COUNT(DISTINCT visitor_id)::int AS visitors FROM visitor_events WHERE visited_at>=NOW()-INTERVAL '30 days' GROUP BY 1 ORDER BY views DESC LIMIT 12"),
+      pool.query("SELECT device,COUNT(*)::int AS views FROM visitor_events WHERE visited_at>=NOW()-INTERVAL '30 days' GROUP BY device ORDER BY views DESC"),
+      pool.query("SELECT TO_CHAR(day,'YYYY-MM-DD') AS day,COUNT(e.id)::int AS views,COUNT(DISTINCT e.visitor_id)::int AS visitors FROM generate_series(CURRENT_DATE-INTERVAL '6 days',CURRENT_DATE,INTERVAL '1 day') day LEFT JOIN visitor_events e ON e.visited_at>=day AND e.visited_at<day+INTERVAL '1 day' GROUP BY day ORDER BY day")
     ]);
-    res.json({summary:totals.rows[0],visitors:recent.rows});
+    res.set('Cache-Control','no-store').json({summary:totals.rows[0],visitors:recent.rows,pages:pages.rows,sources:sources.rows,devices:devices.rows,daily:daily.rows,generated_at:new Date().toISOString()});
   } catch(e){next(e);}
 });
 app.get('/api/admin/me', admin, (req, res) => res.json({ authenticated: true }));
@@ -352,28 +387,7 @@ app.get(/^\/google[a-z0-9_-]+\.html$/i, (req, res) => {
   });
 });
 
-// Storefront analytics: IP is recorded for admin-only diagnostics; disclose this in the public privacy notice.
-app.use(async (req,res,next)=>{
-  if(req.method!=='GET' || req.path!=='/' || req.path.startsWith('/api')) return next();
-  try {
-    const cookieHeader=req.headers.cookie||'';
-    const cookie=cookieHeader.split(';').map(part=>part.trim()).find(part=>part.startsWith('ad_visitor='));
-    const rawVisitorId=cookie?cookie.slice('ad_visitor='.length):'';
-    const match=/^[0-9a-f-]{36}$/i.test(rawVisitorId);
-    const visitorId=match?rawVisitorId:crypto.randomUUID();
-    if(!match) res.cookie('ad_visitor',visitorId,{httpOnly:true,secure:env.NODE_ENV==='production',sameSite:'lax',maxAge:30*24*60*60*1000,path:'/'});
-    const ua=String(req.get('user-agent')||'').slice(0,500);
-    const device=/tablet|ipad/i.test(ua)?'جهاز لوحي':/mobile|android|iphone/i.test(ua)?'هاتف':'كمبيوتر';
-    const androidModel=ua.match(/Android[^;]*;\s*([^;)]+?)\s+Build\//i);
-    const deviceModel=androidModel?androidModel[1].replace(/\s+/g,' ').slice(0,120):(/iPhone/i.test(ua)?'iPhone (الطراز غير معلن من المتصفح)':/iPad/i.test(ua)?'iPad (الطراز غير معلن من المتصفح)':/Macintosh/i.test(ua)?'Mac':/Windows/i.test(ua)?'كمبيوتر Windows':/Linux/i.test(ua)?'كمبيوتر Linux':'غير معروف');
-    const operatingSystem=/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)?'iOS/iPadOS':/Windows NT/i.test(ua)?'Windows':/Mac OS X/i.test(ua)?'macOS':/Linux/i.test(ua)?'Linux':'غير معروف';
-    const browser=ua.includes('Edg/')?'Edge':ua.includes('Firefox/')?'Firefox':ua.includes('Chrome/')?'Chrome':ua.includes('Safari/')?'Safari':'غير معروف';
-    const ipAddress=String(req.ip||'').replace(/^::ffff:/,'').slice(0,64);
-    let referrer='';try{if(req.get('referer'))referrer=new URL(req.get('referer')).hostname.slice(0,300)}catch{}
-    pool.query('INSERT INTO visitor_events(visitor_id,device,browser,referrer,ip_address,device_model,operating_system) VALUES($1,$2,$3,$4,$5,$6,$7)',[visitorId,device,browser,referrer,ipAddress,deviceModel,operatingSystem]).catch(()=>console.error('Visitor analytics recording failed'));
-  } catch(err){console.error('Visitor analytics recording failed');}
-  next();
-});
+// Anonymous page-view analytics are recorded through /api/analytics/pageview; no IP address is stored.
 
 app.use(express.static(path.join(__dirname, 'public'), {
   maxAge: 0,
