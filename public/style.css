@@ -221,3 +221,16 @@ body.viewer-open{overflow:hidden}
 
 /* CTA: retain original dimensions and add only a subtle corner radius */
 .hero .primary{border-radius:8px}
+
+/* Premium compact controls: cart, hero CTA and assistant (mobile-first) */
+.cartbtn{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:9px;min-height:42px;padding:7px 13px;border:1px solid #9d7a49;border-radius:999px;background:linear-gradient(145deg,#21180f,#100d09);color:#f2dfbb;box-shadow:0 3px 12px #0003,inset 0 1px #f4d9a51c;white-space:nowrap}
+.cartbtn:hover{background:linear-gradient(145deg,#302113,#17110b);border-color:#d5b477;transform:translateY(-1px)}
+.cartbtn .cart-icon{width:19px;height:19px;color:#e8c98f}
+.cartbtn .cart-label{display:inline;color:#f2dfbb;background:none;border-radius:0;min-width:0;height:auto;padding:0;font-size:12px;font-weight:800}
+.cartbtn #cartCount{display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 5px;border-radius:50%;background:linear-gradient(145deg,#e6c17e,#b88a4a);color:#1b130a;font-size:10px;font-weight:900;box-shadow:0 2px 6px #0004}
+.hero .primary{min-height:48px;padding:11px 25px;border:1px solid #d5b77f;border-radius:13px;background:linear-gradient(135deg,#d8b477 0%,#b98a4c 52%,#a8793e 100%);box-shadow:0 7px 20px #0004,inset 0 1px #fff5;letter-spacing:.1px;transition:transform .2s ease,box-shadow .2s ease,filter .2s ease}
+.hero .primary:hover{transform:translateY(-2px);box-shadow:0 10px 24px #0005,inset 0 1px #fff5;filter:brightness(1.06)}
+.chat-widget .chat-toggle{display:inline-flex!important;flex-direction:row!important;align-items:center;justify-content:center;gap:8px;width:auto!important;min-width:0!important;max-width:calc(100vw - 24px);min-height:46px!important;height:46px;padding:0 17px!important;border:1px solid #c6a36b;border-radius:999px;background:linear-gradient(145deg,#21190f,#100d09);color:#f1d49b;box-shadow:0 7px 22px #0006,inset 0 1px #fff2;font:800 12px/1.2 Cairo,sans-serif;white-space:nowrap!important;direction:rtl}
+.chat-widget .chat-toggle .chat-sparkle{display:block;width:19px;height:19px;flex:0 0 19px;color:#e8c17c}
+.chat-widget .chat-toggle:hover{border-color:#e1c28b;background:linear-gradient(145deg,#302213,#17110b);transform:translateY(-2px)}
+@media(max-width:760px){.cartbtn{gap:7px;min-height:39px;padding:6px 11px}.cartbtn .cart-label{font-size:11px}.cartbtn .cart-icon{width:18px;height:18px}.hero .primary{min-height:45px;padding:10px 23px;border-radius:12px;font-size:12px}.chat-widget{left:max(12px,env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom))}.chat-widget .chat-toggle{height:44px;min-height:44px!important;padding:0 15px!important;font-size:11px}}
