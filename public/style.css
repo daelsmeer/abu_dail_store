@@ -420,3 +420,29 @@ body.viewer-open{overflow:hidden}
  #viewerImage{border-radius:9px}
  .viewer-close{top:14px;left:14px;width:39px;height:39px}
 }
+
+
+/* Product photography: give each item more room and center the visible subject */
+.productpic{
+  height:320px;
+  background:#17130e;
+}
+.productpic img{
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:50% 50%;
+}
+@media(max-width:760px){
+  .productpic{
+    height:clamp(205px,58vw,270px);
+  }
+  .productpic img{
+    object-position:center center;
+  }
+}
+@media(max-width:370px){
+  .grid{grid-template-columns:1fr}
+  .productpic{height:260px}
+  .productpic img{object-position:center center}
+}
