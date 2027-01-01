@@ -206,7 +206,7 @@ app.get('/api/admin/visitors', admin, async (req,res,next)=>{
       pool.query("SELECT page_path,COUNT(*)::int AS views,COUNT(DISTINCT visitor_id)::int AS visitors FROM visitor_events WHERE visited_at>=NOW()-INTERVAL '30 days' GROUP BY page_path ORDER BY views DESC LIMIT 12"),
       pool.query("SELECT COALESCE(NULLIF(campaign_source,''),NULLIF(referrer,''),'دخول مباشر / غير محدد') AS source,COUNT(*)::int AS views,COUNT(DISTINCT visitor_id)::int AS visitors FROM visitor_events WHERE visited_at>=NOW()-INTERVAL '30 days' GROUP BY 1 ORDER BY views DESC LIMIT 12"),
       pool.query("SELECT device,COUNT(*)::int AS views FROM visitor_events WHERE visited_at>=NOW()-INTERVAL '30 days' GROUP BY device ORDER BY views DESC"),
-      pool.query("SELECT TO_CHAR(day,'YYYY-MM-DD') AS day,COUNT(e.id)::int AS views,COUNT(DISTINCT e.visitor_id)::int AS visitors FROM generate_series(CURRENT_DATE-INTERVAL '6 days',CURRENT_DATE,INTERVAL '1 day') day LEFT JOIN visitor_events e ON e.visited_at>=day AND e.visited_at<day+INTERVAL '1 day' GROUP BY day ORDER BY day")
+      pool.query("SELECT TO_CHAR(day,'YYYY-MM-DD') AS day,COUNT(e.id)::int AS views,COUNT(DISTINCT e.visitor_id)::int AS visitors FROM generate_series(CURRENT_DATE-INTERVAL '6 days',CURRENT_DATE,INTERVAL '1 day') AS days(day) LEFT JOIN visitor_events e ON e.visited_at>=day AND e.visited_at<day+INTERVAL '1 day' GROUP BY day ORDER BY day")
     ]);
     res.set('Cache-Control','no-store').json({summary:totals.rows[0],visitors:recent.rows,pages:pages.rows,sources:sources.rows,devices:devices.rows,daily:daily.rows,generated_at:new Date().toISOString()});
   } catch(e){next(e);}
