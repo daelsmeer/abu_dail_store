@@ -305,12 +305,39 @@ app.post('/api/orders', orderLimiter, async(req,res,next)=>{
     const accuracy=b.delivery_location&&Number.isFinite(Number(b.delivery_location.accuracy))?Number(b.delivery_location.accuracy):null;
     const hasLocation=latitude!==null&&longitude!==null&&Math.abs(latitude)<=90&&Math.abs(longitude)<=180;
     if(!customer||!/^[-+()\d\s]{7,30}$/.test(phone)||!address||!raw.length||!['cod','jeeb','alkuraimi','floosak','other'].includes(payment))return res.status(400).json({error:'يرجى إكمال بيانات الطلب بشكل صحيح'});
-    const ids=[...new Set(raw.map(x=>int(x.id)).filter(x=>Number.isSafeInteger(x)&&x>0))];
-    if(!ids.length)return res.status(400).json({error:'السلة غير صالحة'});
-    const result=await pool.query('SELECT id,name,category,subcategory,price FROM products WHERE active=TRUE AND id=ANY($1::bigint[])',[ids]);
-    const map=new Map(result.rows.map(p=>[String(p.id),p])); let total=0; const items=[];
-    for(const x of raw){const id=int(x.id),qty=int(x.quantity),p=map.get(String(id));if(!p||!Number.isSafeInteger(qty)||qty<1||qty>20)return res.status(400).json({error:'يوجد منتج غير متاح أو كمية غير صحيحة'});total+=Number(p.price)*qty;items.push({id:p.id,name:p.name,category:p.category,subcategory:p.subcategory,price:Number(p.price),quantity:qty});}
-    const saved=await pool.query('INSERT INTO orders(customer,phone,address,payment,items,total,delivery_latitude,delivery_longitude,delivery_accuracy) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,total',[customer,phone,address,payment,JSON.stringify(items),total,hasLocation?latitude:null,hasLocation?longitude:null,hasLocation?accuracy:null]);
+    if(!raw.length||raw.some(x=>!Number.isSafeInteger(int(x.id))||int(x.id)<1||!Number.isSafeInteger(int(x.quantity))||int(x.quantity)<1||int(x.quantity)>20))return res.status(400).json({error:'السلة غير صالحة أو تحتوي كمية غير صحيحة'});
+    // Resolve product facts and persist the order in one database round trip.
+    const saved=await pool.query(`
+      WITH requested AS (
+        SELECT id,quantity FROM jsonb_to_recordset($1::jsonb) AS x(id BIGINT,quantity INTEGER)
+      ),
+      lines AS (
+        SELECT p.id,p.name,p.category,p.subcategory,p.price,r.quantity,
+               (p.price::BIGINT*r.quantity::BIGINT) AS line_total
+        FROM requested r JOIN products p ON p.id=r.id AND p.active=TRUE
+      ),
+      summary AS (
+        SELECT COUNT(*)::INTEGER AS item_count,
+               COALESCE(SUM(line_total),0)::BIGINT AS total,
+               COALESCE(jsonb_agg(jsonb_build_object(
+                 'id',id,'name',name,'category',category,'subcategory',subcategory,
+                 'price',price,'quantity',quantity
+               ) ORDER BY id),'[]'::jsonb) AS items
+        FROM lines
+      ),
+      inserted AS (
+        INSERT INTO orders(customer,phone,address,payment,items,total,delivery_latitude,delivery_longitude,delivery_accuracy)
+        SELECT $2,$3,$4,$5,items,total,$6,$7,$8
+        FROM summary WHERE item_count=$9
+        RETURNING id,total
+      )
+      SELECT id,total FROM inserted
+    `,[
+      JSON.stringify(raw.map(x=>({id:int(x.id),quantity:int(x.quantity)}))),
+      customer,phone,address,payment,hasLocation?latitude:null,hasLocation?longitude:null,
+      hasLocation?accuracy:null,raw.length
+    ]);
+    if(!saved.rowCount)return res.status(400).json({error:'يوجد منتج غير متاح أو تغيرت بيانات السلة. حدّث الصفحة وحاول مجدداً.'});
     res.status(201).json({id:saved.rows[0].id,total:Number(saved.rows[0].total)});
   } catch(e){next(e);}
 });
