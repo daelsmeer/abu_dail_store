@@ -446,3 +446,77 @@ body.viewer-open{overflow:hidden}
   .productpic{height:260px}
   .productpic img{object-position:center center}
 }
+
+
+/* Customer-selectable product layout */
+.view-toolbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin:0 0 16px;
+  padding:10px 13px;
+  border:1px solid #5d4930;
+  border-radius:12px;
+  background:linear-gradient(120deg,#1d1811,#12100c);
+  color:#d9c39d;
+  font-size:11px;
+}
+.view-switch{display:flex;gap:6px}
+.view-mode{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  min-width:82px;
+  padding:8px 12px;
+  border:1px solid #6b5435;
+  border-radius:9px;
+  background:#17130e;
+  color:#d8c5a5;
+  font:700 11px Cairo,sans-serif;
+  cursor:pointer;
+  transition:all .2s ease;
+}
+.view-mode svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.view-mode:hover{border-color:#c6a36b;color:#f3dfb9}
+.view-mode.active{border-color:#d4b477;background:linear-gradient(135deg,#d9b77a,#a77b43);color:#17110a;box-shadow:0 3px 12px #b88b4a25}
+.grid.list-view{display:flex;flex-direction:column;gap:13px}
+.grid.list-view .product{
+  display:grid;
+  grid-template-columns:minmax(135px,34%) minmax(0,1fr);
+  grid-template-rows:auto auto 1fr auto;
+  column-gap:15px;
+  align-items:start;
+  padding:10px;
+}
+.grid.list-view .productpic{
+  grid-column:1;
+  grid-row:1 / span 4;
+  width:100%;
+  height:190px;
+}
+.grid.list-view .product h3{grid-column:2;margin:5px 3px 4px;font-size:14px}
+.grid.list-view .product .muted{grid-column:2;margin:0 3px 8px;font-size:11px}
+.grid.list-view .product .price-line{grid-column:2;margin:4px 3px 10px}
+.grid.list-view .product>button{grid-column:2;width:100%;margin:0}
+.grid.list-view .product .discount-badge{top:17px;right:auto;left:calc(66% + 2px)}
+@media(max-width:760px){
+ .view-toolbar{margin:0 0 13px;padding:9px 10px;font-size:10px}
+ .view-mode{min-width:76px;padding:7px 10px;font-size:10px}
+ .grid.list-view{gap:11px}
+ .grid.list-view .product{grid-template-columns:40% minmax(0,1fr);column-gap:10px;padding:8px}
+ .grid.list-view .productpic{height:clamp(145px,42vw,205px)}
+ .grid.list-view .product h3{font-size:12px;line-height:1.7;margin:4px 2px}
+ .grid.list-view .product .muted{font-size:9px;margin:0 2px 5px}
+ .grid.list-view .product .price-line{gap:5px;margin:3px 2px 7px}
+ .grid.list-view .product .price-line .price{font-size:11px}
+ .grid.list-view .product .old-price{font-size:9px}
+ .grid.list-view .product>button{min-height:35px;padding:7px 3px;font-size:10px}
+ .grid.list-view .product .discount-badge{top:12px;left:auto;right:12px;padding:4px 6px}
+}
+@media(max-width:370px){
+ .grid.list-view .product{grid-template-columns:38% minmax(0,1fr);column-gap:8px}
+ .grid.list-view .productpic{height:150px}
+ .grid.list-view .product h3{font-size:11px}
+}
