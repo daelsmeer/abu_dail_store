@@ -98,6 +98,9 @@ async function initDb() {
     id BIGSERIAL PRIMARY KEY, message VARCHAR(1200) NOT NULL, phone VARCHAR(30), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );`);
   await pool.query("ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory VARCHAR(40) NOT NULL DEFAULT ''");
+  await pool.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_latitude DOUBLE PRECISION");
+  await pool.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_longitude DOUBLE PRECISION");
+  await pool.query("ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_accuracy DOUBLE PRECISION");
   const paymentChecks = await pool.query(`SELECT conname FROM pg_constraint WHERE conrelid='orders'::regclass AND contype='c' AND pg_get_constraintdef(oid) ILIKE '%payment%'`);
   for (const row of paymentChecks.rows) await pool.query('ALTER TABLE orders DROP CONSTRAINT '+ '"' + row.conname.replace(/"/g,'""') + '"');
   await pool.query("ALTER TABLE orders ADD CONSTRAINT orders_payment_supported CHECK(payment IN ('cod','jeeb','alkuraimi','floosak','other'))");
@@ -287,7 +290,7 @@ app.delete('/api/admin/products/:id', admin, async (req, res, next) => {
   catch(e){next(e);}
 });
 app.get('/api/admin/orders', admin, async (req,res,next)=>{
-  try { const r=await pool.query('SELECT id,customer,phone,address,payment,items,total,status,created_at FROM orders ORDER BY id DESC LIMIT 200'); res.json(r.rows); }
+  try { const r=await pool.query('SELECT id,customer,phone,address,payment,items,total,status,delivery_latitude,delivery_longitude,delivery_accuracy,created_at FROM orders ORDER BY id DESC LIMIT 200'); res.json(r.rows); }
   catch(e){next(e);}
 });
 app.patch('/api/admin/orders/:id', admin, async(req,res,next)=>{
@@ -297,13 +300,17 @@ app.patch('/api/admin/orders/:id', admin, async(req,res,next)=>{
 app.post('/api/orders', orderLimiter, async(req,res,next)=>{
   try {
     const b=req.body, customer=text(b.customer,100), phone=text(b.phone,30), address=text(b.address,300), payment=text(b.payment,20), raw=Array.isArray(b.items)?b.items.slice(0,25):[];
+    const latitude=b.delivery_location&&Number.isFinite(Number(b.delivery_location.latitude))?Number(b.delivery_location.latitude):null;
+    const longitude=b.delivery_location&&Number.isFinite(Number(b.delivery_location.longitude))?Number(b.delivery_location.longitude):null;
+    const accuracy=b.delivery_location&&Number.isFinite(Number(b.delivery_location.accuracy))?Number(b.delivery_location.accuracy):null;
+    const hasLocation=latitude!==null&&longitude!==null&&Math.abs(latitude)<=90&&Math.abs(longitude)<=180;
     if(!customer||!/^[-+()\d\s]{7,30}$/.test(phone)||!address||!raw.length||!['cod','jeeb','alkuraimi','floosak','other'].includes(payment))return res.status(400).json({error:'يرجى إكمال بيانات الطلب بشكل صحيح'});
     const ids=[...new Set(raw.map(x=>int(x.id)).filter(x=>Number.isSafeInteger(x)&&x>0))];
     if(!ids.length)return res.status(400).json({error:'السلة غير صالحة'});
     const result=await pool.query('SELECT id,name,category,subcategory,price FROM products WHERE active=TRUE AND id=ANY($1::bigint[])',[ids]);
     const map=new Map(result.rows.map(p=>[String(p.id),p])); let total=0; const items=[];
     for(const x of raw){const id=int(x.id),qty=int(x.quantity),p=map.get(String(id));if(!p||!Number.isSafeInteger(qty)||qty<1||qty>20)return res.status(400).json({error:'يوجد منتج غير متاح أو كمية غير صحيحة'});total+=Number(p.price)*qty;items.push({id:p.id,name:p.name,category:p.category,subcategory:p.subcategory,price:Number(p.price),quantity:qty});}
-    const saved=await pool.query('INSERT INTO orders(customer,phone,address,payment,items,total) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,total',[customer,phone,address,payment,JSON.stringify(items),total]);
+    const saved=await pool.query('INSERT INTO orders(customer,phone,address,payment,items,total,delivery_latitude,delivery_longitude,delivery_accuracy) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,total',[customer,phone,address,payment,JSON.stringify(items),total,hasLocation?latitude:null,hasLocation?longitude:null,hasLocation?accuracy:null]);
     res.status(201).json({id:saved.rows[0].id,total:Number(saved.rows[0].total)});
   } catch(e){next(e);}
 });
